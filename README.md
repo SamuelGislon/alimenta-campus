@@ -1,135 +1,121 @@
 # Alimenta Campus
 
-O Alimenta Campus é uma proposta de plataforma para facilitar o acesso à alimentação no campus. A ideia reúne o cardápio do dia, os pedidos e a carteira com créditos e recargas em uma experiência simples para estudantes.
+O Alimenta Campus é uma plataforma para aproximar estudantes da cantina da UDESC Alto Vale. A proposta é consultar cardápios, fazer pedidos e acompanhar a preparação, enquanto a cantina publica opções e atualiza os pedidos.
 
-O repositório começou como um protótipo de interface. As telas originais continuam disponíveis em `prototipos/`; a aplicação atual inicia a implementação do projeto real com autenticação e uma área protegida de pedidos.
+O repositório mantém as telas originais em `prototipos/` e evolui a aplicação real em `frontend/` e `backend/`. O MVP atual inclui login seguro, sessões renováveis, painel administrativo, cardápios e pedidos ligados a usuários.
 
-## Estado atual
+## Arquitetura
 
-- Cadastro de usuários pela API, com e-mail único e senha protegida com bcrypt.
-- Login com access token JWT de curta duração e refresh token em cookie `HttpOnly`, `Secure` e `SameSite=Strict`.
-- Renovação rotativa de sessão, logout e proteção contra reutilização de refresh token.
-- Página React de login e área autenticada “Meus pedidos”.
-- Rotas de pedidos limitadas ao usuário autenticado, com verificação de posse.
-- O fluxo completo de cardápio, recarga e criação de pedidos ainda permanece nos protótipos.
+- **Frontend:** React + Vite, publicado como SPA na Vercel.
+- **API:** Express 5 em uma Vercel Function, no mesmo domínio do frontend.
+- **Banco:** PostgreSQL no Supabase; o runtime usa pooler em modo transação.
+- **Desenvolvimento local:** PostgreSQL 17 pelo Docker Compose. Docker não participa do deploy.
+- **Demonstração:** contas e registros claramente fictícios usam endereços `.invalid`; nenhum dado real de estudante é necessário.
 
-## Organização
+## Requisitos locais
 
-| Pasta/arquivo | Conteúdo |
-| --- | --- |
-| `prototipos/` | Telas HTML, CSS, JavaScript e imagens do protótipo original. |
-| `frontend/` | Aplicação React com Vite. |
-| `backend/` | API Express, autenticação e persistência SQLite. |
-| `scripts/` | Verificação de integridade dos caminhos locais dos protótipos. |
+- Node.js 22.12 ou superior e npm.
+- Docker Desktop com Compose.
 
-## Requisitos
+## Rodar localmente
 
-- Node.js 22.12 ou superior.
-- npm.
-
-## Configuração local
-
-Na raiz do projeto, instale as dependências:
+Na raiz do projeto:
 
 ```powershell
 npm install
-```
-
-Se ainda não existir, crie `backend/.env` a partir do exemplo:
-
-```powershell
 Copy-Item backend/.env.example backend/.env
 ```
 
-Gere um segredo aleatório para `JWT_SECRET` e substitua o valor de exemplo no arquivo `backend/.env`:
+Edite `backend/.env` e gere valores aleatórios para `JWT_SECRET` e `RATE_LIMIT_SECRET` (ambos com pelo menos 32 bytes):
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
 ```
 
-Mantenha esse segredo privado. Arquivos `.env` e o banco SQLite local são ignorados pelo Git. A configuração padrão usa a API em `http://localhost:3000`, a interface em `http://localhost:5173` e cria o banco em `backend/data/alimenta-campus.sqlite`.
+Inicie o PostgreSQL local e aplique o esquema:
 
-Inicie os serviços em terminais separados, ambos na raiz do projeto:
+```powershell
+npm run db:up
+npm run migrate --workspace @alimenta-campus/backend
+```
+
+Em terminais separados, inicie API e interface:
 
 ```powershell
 npm run dev:backend
-```
-
-```powershell
 npm run dev:frontend
 ```
 
-Abra `http://localhost:5173` no navegador. Se a API estiver em outro endereço, ajuste `VITE_API_URL` usando `frontend/.env.example` como referência.
+Abra <http://localhost:5173>. A API local fica em <http://localhost:3000>. O Docker mapeia o PostgreSQL para a porta `5433` porque o desenvolvimento também pode ter um PostgreSQL local usando a porta padrão `5432`.
 
-## Criar uma conta
-
-A tela de cadastro não faz parte desta etapa. Para criar uma conta local, envie `email` e `senha` para `POST /usuarios`. A senha deve ter entre 8 e 72 bytes.
+Para encerrar o banco:
 
 ```powershell
-$body = @{
-  email = 'voce@exemplo.com'
-  senha = 'SuaSenhaComMaisDe8Caracteres'
-} | ConvertTo-Json
-
-Invoke-RestMethod `
-  -Method Post `
-  -Uri 'http://localhost:3000/usuarios' `
-  -ContentType 'application/json' `
-  -Body $body
+npm run db:down
 ```
 
-Depois, entre pela tela de login. O access token fica somente em memória; ao recarregar a aplicação, a sessão é restaurada pelo cookie de refresh.
+## Contas e dados de demonstração
 
-## Acesso da administração
+Cadastro de aluno é feito pela API. Em `backend/.env`, configure **somente para a demonstração local** `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `DEMO_STUDENT_EMAIL` e `DEMO_STUDENT_PASSWORD`. Use e-mails terminados em `.invalid` para as contas fictícias. Não adicione senhas ao Git.
 
-No arquivo `backend/.env`, configure as credenciais iniciais da cantina. Use uma senha própria com pelo menos 8 caracteres:
+Com o banco já migrado, crie ou atualize as contas, cardápios e pedidos fictícios:
 
-```env
-ADMIN_EMAIL=admin@exemplo.com
-ADMIN_PASSWORD=troque-por-uma-senha-segura
+```powershell
+npm run seed:demo --workspace @alimenta-campus/backend
 ```
 
-Reinicie a API para criar ou atualizar essa conta administrativa. Acesse `http://localhost:5173/login` e entre com essas credenciais; contas de aluno continuam indo para a área de aluno. O painel administrativo fica em `/admin`.
+O comando pode ser executado novamente sem duplicar menus ou pedidos. Para criar apenas o administrador, use `npm run seed:admin --workspace @alimenta-campus/backend`. O servidor nunca cria contas ou aplica migrações automaticamente.
 
-Administradores podem publicar cardápios, que aparecem na tela `Cardápio` dos alunos, acompanhar pedidos enviados e atualizar o status. Pedidos feitos por alunos autenticados são salvos no SQLite compartilhado.
+Também é possível cadastrar um usuário comum via Postman ou PowerShell:
 
-## API disponível
+```powershell
+$body = @{ email = 'aluno@udesc.br'; senha = 'UmaSenhaComMaisDe8Caracteres' } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri 'http://localhost:3000/usuarios' -ContentType 'application/json' -Body $body
+```
 
-| Método e rota | Descrição |
-| --- | --- |
-| `POST /usuarios` | Cadastra usuário; retorna `400` para dados inválidos ou e-mail duplicado. |
-| `POST /login` | Valida credenciais e retorna o access token; credenciais incorretas retornam erro genérico `401`. |
-| `POST /auth/refresh` | Renova o access token e rotaciona o refresh token. |
-| `POST /auth/logout` | Revoga a sessão e limpa o cookie. |
-| `GET /pedidos` | Lista somente os pedidos do usuário autenticado. |
-| `GET /pedidos/:id` | Consulta um pedido próprio; retorna `403` se pertencer a outra conta e `404` se não existir. |
-| `POST /pedidos` | Registra um pedido do aluno autenticado. |
-| `GET /cardapios` | Lista cardápios publicados para usuários autenticados. |
-| `POST /admin/cardapios` | Publica um cardápio; requer papel de administrador. |
-| `GET /admin/pedidos` | Lista pedidos de todos os alunos; requer papel de administrador. |
-| `POST /admin/pedidos/:id/status` | Marca o pedido como `Pronto para retirada`; requer papel de administrador. |
+## Rotas principais
 
-As rotas protegidas recebem `Authorization: Bearer <accessToken>`. O login permite até cinco falhas por e-mail e por IP em uma janela de 15 minutos; novas tentativas durante o bloqueio recebem `429`.
+| Método | Rota | Acesso |
+| --- | --- | --- |
+| `POST` | `/usuarios` | Cadastro |
+| `POST` | `/login` | Login; devolve access token e cookie de refresh |
+| `POST` | `/auth/refresh` | Renova e rotaciona a sessão |
+| `POST` | `/auth/logout` | Revoga a sessão |
+| `GET`, `POST` | `/pedidos` | Pedidos do aluno autenticado |
+| `GET` | `/pedidos/:id` | Consulta com verificação de posse |
+| `GET` | `/cardapios` | Usuário autenticado |
+| `POST` | `/admin/cardapios` | Administrador |
+| `GET` | `/admin/pedidos` | Administrador |
+| `POST` | `/admin/pedidos/:id/status` | Administrador |
 
-## Testes e build
+A tela visual de pedidos fica em `/meus-pedidos`, para que `GET /pedidos` permaneça a rota da API.
 
-Na raiz do projeto:
+## Sessão e segurança
+
+- Senhas são armazenadas com bcrypt custo 12; e-mails são normalizados e únicos.
+- O access JWT HS256 expira em 15 minutos e fica somente em memória no frontend.
+- O refresh token dura 14 dias, fica no banco somente como hash SHA-256 e é enviado em cookie `HttpOnly`, `Secure`, `SameSite=Strict`.
+- A SPA renova a sessão ao abrir uma página protegida e repete uma única vez a chamada após um `401`.
+- O limitador compartilhado no PostgreSQL aplica cinco tentativas por conta ou IP a cada 15 minutos; as identidades são persistidas apenas como HMAC.
+- Nunca registre senha, token, cookie ou URL de banco. Em produção, use HTTPS e mantenha segredos somente nas variáveis de ambiente da Vercel ou em um ambiente temporário protegido.
+
+## Deploy Vercel + Supabase
+
+1. Crie/configure o PostgreSQL do Supabase e mantenha o schema de aplicação fora do PostgREST. Não exponha tabelas sem uma política RLS revisada.
+2. Configure a Vercel para importar `SamuelGislon/alimenta-campus` na raiz do repositório. O build é `npm run build` e a saída é `frontend/dist`.
+3. Adicione **somente em Production** as variáveis `DATABASE_URL` (pooler Supabase, modo transação, usuário runtime restrito), `JWT_SECRET`, `RATE_LIMIT_SECRET`, `NODE_ENV=production`, `FRONTEND_ORIGIN` (origem exata do site) e `TRUST_PROXY_HOPS` conforme o proxy configurado. Não coloque credenciais de migração ou seed no runtime da função; Preview permanece sem banco de produção.
+4. Aplique migrações explicitamente com uma conexão direta ou session-mode protegida em `MIGRATION_DATABASE_URL`. Depois execute `seed:demo` com a mesma conexão de administração e credenciais fictícias guardadas fora do Git. O runtime da função deve usar um papel PostgreSQL dedicado com permissões DML somente.
+5. A SPA usa rotas relativas em produção; `VITE_API_URL` deve ficar sem valor na Vercel. Preview pode exibir o frontend, mas as chamadas da API ficam indisponíveis sem banco isolado.
+
+O projeto Supabase é `iuipcklbotmpueskbrou`. A aplicação não usa Supabase Auth; a autenticação própria é mantida no Express.
+
+## Postman e comandos
+
+Importe a collection e o ambiente de `postman/`. O guia em [postman/README.md](postman/README.md) explica as chamadas locais e o ambiente de produção, que contém somente placeholders.
 
 ```powershell
 npm test
 npm run build
 ```
 
-Os testes cobrem cadastro, hash de senha, login, expiração e rotação de tokens, limitação de tentativas, logout, autorização por posse, renovação de sessão na interface e caminhos dos protótipos.
-
-## Postman
-
-Importe a collection e o ambiente local em `postman/` para enviar as rotas da API e conferir respostas esperadas. Consulte o [guia da coleção](postman/README.md) para a sequência de uso e configuração dos pedidos de exemplo.
-
-## Segurança e limites do MVP
-
-- As senhas são armazenadas com bcrypt e custo 12; senhas acima de 72 bytes são rejeitadas no login.
-- O access token expira em 15 minutos. O refresh token dura 14 dias, é armazenado no banco somente como hash SHA-256 e enviado em cookie seguro.
-- O limitador de tentativas e o banco SQLite atendem ao MVP local de uma única instância. Para escalar a API, o limitador deve usar armazenamento compartilhado.
-- Não registre senhas, cookies ou tokens. Em deploy, use HTTPS e configure um `JWT_SECRET` aleatório e privado.
-- Recuperação de senha, cadastro pela interface, fluxo completo de pedidos e recargas, e deploy ainda não estão implementados.
+`npm test` roda os testes existentes do backend e frontend e verifica os links locais dos protótipos. A página inicial e algumas telas antigas ainda contêm valores visuais demonstrativos; créditos/recarga e o fluxo completo de compra estão fora deste incremento.

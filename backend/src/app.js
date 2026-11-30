@@ -481,6 +481,13 @@ export function createApp({
       return errorResponse(res, 400, 'dados inválidos');
     }
     if (logger?.error) logger.error('Falha interna na API.');
+    const code = typeof error?.code === 'string' ? error.code : '';
+    if (code.startsWith('08') || [
+      'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH',
+      'ENOTFOUND', 'EAI_AGAIN', '28P01',
+    ].includes(code)) {
+      return errorResponse(res, 503, 'serviço temporariamente indisponível');
+    }
     return errorResponse(res, 500, 'erro interno');
   });
 

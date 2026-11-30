@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "frontend/dist",
+  "functions": {
+    "api/express.js": {
+      "maxDuration": 15
+    }
+  },
+  "routes": [
+    { "src": "^/usuarios$", "methods": ["POST"], "dest": "/api/express?__alimenta_path=/usuarios" },
+    { "src": "^/login$", "methods": ["POST"], "dest": "/api/express?__alimenta_path=/login" },
+    { "src": "^/auth/refresh$", "methods": ["POST"], "dest": "/api/express?__alimenta_path=/auth/refresh" },
+    { "src": "^/auth/logout$", "methods": ["POST"], "dest": "/api/express?__alimenta_path=/auth/logout" },
+    { "src": "^/pedidos$", "methods": ["GET", "POST"], "dest": "/api/express?__alimenta_path=/pedidos" },
+    { "src": "^/pedidos/(?<id>[^/]+)$", "methods": ["GET"], "dest": "/api/express?__alimenta_path=/pedidos/$id" },
+    { "src": "^/cardapios$", "methods": ["GET"], "dest": "/api/express?__alimenta_path=/cardapios" },
+    { "src": "^/admin/cardapios$", "methods": ["POST"], "dest": "/api/express?__alimenta_path=/admin/cardapios" },
+    { "src": "^/admin/pedidos$", "methods": ["GET"], "dest": "/api/express?__alimenta_path=/admin/pedidos" },
+    { "src": "^/admin/pedidos/(?<id>[^/]+)/status$", "methods": ["POST"], "dest": "/api/express?__alimenta_path=/admin/pedidos/$id/status" },
+    { "handle": "filesystem" },
+    { "src": "^/.*$", "dest": "/index.html" }
+  ]
+}

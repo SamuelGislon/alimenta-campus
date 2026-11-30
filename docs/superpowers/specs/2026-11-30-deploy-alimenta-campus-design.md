@@ -2,7 +2,7 @@
 
 **Data:** 2026-11-30
 **Status:** rascunho para aprovação
-**Repositório:** `CristianStedile/alimenta-campus`
+**Repositório de destino:** `SamuelGislon/alimenta-campus`
 
 ## Intenção
 
@@ -38,7 +38,7 @@ Publicar a aplicação existente para que estudantes possam entrar, consultar ca
 - Reescrever a interface ou ligar todas as telas dos protótipos.
 - Importar dados SQLite antigos. O banco do Supabase começa vazio; qualquer dado local que apareça depois deve ser tratado como dado de desenvolvimento, não como migração automática.
 - Hospedar o Docker Compose inteiro em produção.
-- Não adicionar tela de cadastro nesta entrega. Contas de demonstração serão criadas pela equipe via Postman usando `POST /usuarios`, conforme decisão do usuário.
+- Não adicionar tela de cadastro nesta entrega. Contas e registros de demonstração serão criados por seed explícito, com e-mails `.invalid` e sem dados reais de estudantes.
 
 ## Alternativas consideradas
 
@@ -60,7 +60,7 @@ A Vercel documenta suporte a imagens de container, mas essa opção adiciona con
 
 ### Vercel
 
-- Criar um projeto Vercel conectado ao repositório atual `CristianStedile/alimenta-campus`.
+- Criar um projeto Vercel conectado ao repositório `SamuelGislon/alimenta-campus`.
 - Servir o resultado `frontend/dist` como SPA Vite.
 - Executar a API Express em Vercel Functions Node.js. O backend não deve chamar `listen()` no ambiente Vercel; a função exportará a aplicação Express e reutilizará recursos no escopo do módulo quando o runtime permanecer aquecido.
 - Manter a API no mesmo domínio e preservar os caminhos atuais, incluindo `POST /login`, `POST /usuarios`, `/auth/*`, `GET /pedidos`, `/cardapios` e `/admin/*`. A rota `/login` atende a tela via `GET` e a API via `POST`; o roteamento deve separar métodos.

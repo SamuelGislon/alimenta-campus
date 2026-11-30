@@ -49,7 +49,7 @@ a { color: inherit }
     flex-direction: column;
     padding: 38px 34px 22px;
     color: var(--white);
-    background: linear-gradient(rgba(0, 83, 61, .87), rgba(0, 83, 61, .87)), url("img/background.png") center/cover no-repeat
+    background: linear-gradient(rgba(0, 83, 61, .87), rgba(0, 83, 61, .87)), url("/prototipos-img/background.png") center/cover no-repeat
 }
 
 .nav {

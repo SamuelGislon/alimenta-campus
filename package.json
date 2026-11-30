@@ -1,6 +1,10 @@
 {
   "name": "alimenta-campus",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "workspaces": [
     "backend",
     "frontend"

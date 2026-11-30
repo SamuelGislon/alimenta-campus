@@ -14,7 +14,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  background: #06402b url('/img/background.png') center / cover fixed no-repeat;
+  background: #06402b url('/prototipos-img/background.png') center / cover fixed no-repeat;
 }
 
 button, input { font: inherit; }

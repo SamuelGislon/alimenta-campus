@@ -11,7 +11,7 @@ Plataforma de alimentação universitária para o campus UDESC Alto Vale.
 Alunos consultam o cardápio, fazem pedidos e acompanham o status.
 A cantina (papel `admin`) publica cardápios e atualiza o status dos pedidos.
 
-**Estado atual (commit `ceff0b0`):** autenticação completa, cardápios, pedidos e painel admin funcionando. Recarga de créditos, cadastro pela interface e deploy ainda não implementados — existem apenas como protótipos HTML estáticos.
+**Estado atual (branch de deploy):** backend migrado para PostgreSQL, limitador compartilhado, seeds explícitos e adaptador Vercel em preparação. A SPA usa `/meus-pedidos`; `GET /pedidos` permanece rota da API. Créditos/recarga continuam somente visuais.
 
 ---
 
@@ -21,17 +21,19 @@ A cantina (papel `admin`) publica cardápios e atualiza o status dos pedidos.
 alimenta-campus/
 ├── backend/                  # API Node.js/Express
 │   ├── src/
-│   │   ├── server.js         # Ponto de entrada: carrega .env, cria DB, seed do admin, inicia HTTP
+│   │   ├── server.js         # Ponto de entrada local; não migra nem faz seed no boot
 │   │   ├── app.js            # Fábrica createApp(): todas as rotas e middlewares
-│   │   ├── database.js       # Fábrica createDatabase(): migrations inline com SQLite
-│   │   └── login-limiter.js  # Rate limiter em memória (por e-mail e por IP)
+│   │   ├── database.js       # Pool pg e transações
+│   │   ├── migrate.js        # Runner explícito de migrações versionadas
+│   │   ├── login-limiter.js  # Limite persistido com HMAC de conta/IP
+│   │   ├── seed-admin.js     # Seed explícito do admin
+│   │   └── seed-demo.js      # Seeds fictícios, e-mails .invalid
+│   ├── db/migrations/        # SQL versionado para PostgreSQL
 │   ├── tests/
 │   │   ├── helpers.js        # createTestContext(), registerUser(), loginUser()
 │   │   ├── users.test.js     # Testes de cadastro
 │   │   ├── orders.test.js    # Testes de pedidos e autorização
 │   │   └── session.test.js   # Testes de login, refresh, logout e rate limiting
-│   ├── data/
-│   │   └── alimenta-campus.sqlite   # Banco local (gitignored)
 │   ├── .env.example
 │   └── package.json
 │
@@ -58,6 +60,9 @@ alimenta-campus/
 ├── postman/                  # Coleção e ambiente Postman para testar a API manualmente
 ├── scripts/
 │   └── check-prototype-links.test.mjs  # Verifica integridade de caminhos de assets dos protótipos
+├── api/express.js            # Adaptador para Vercel Functions
+├── vercel.json               # Rotas por método, build SPA e fallback
+├── compose.yaml              # PostgreSQL local/teste; não usado no deploy
 ├── package.json              # Raiz: npm workspaces (backend + frontend), scripts globais
 └── AGENTS.md                 # Este arquivo
 ```
@@ -72,7 +77,7 @@ alimenta-campus/
 | Gerenciador | npm workspaces | (nativo) |
 | **Backend** | | |
 | Framework HTTP | Express | ^5.1.0 |
-| Banco de dados | better-sqlite3 | ^13.0.3 |
+| Banco de dados | pg | ^8.23.1 |
 | Autenticação | jsonwebtoken | ^9.0.2 |
 | Hash de senha | bcrypt | ^6.0.0 |
 | Cookie | cookie-parser | ^1.4.7 |
@@ -91,60 +96,54 @@ alimenta-campus/
 
 ### `backend/.env`
 
-| Variável | Obrigatória | Padrão | Descrição |
-|---|---|---|---|
-| `JWT_SECRET` | **sim** | — | Mínimo 32 bytes. Gere com `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"` |
-| `DATABASE_PATH` | não | `./data/alimenta-campus.sqlite` | Caminho do arquivo SQLite |
-| `FRONTEND_ORIGIN` | não | `http://localhost:5173` | Origem permitida no CORS |
-| `PORT` | não | `3000` | Porta HTTP da API |
-| `ADMIN_EMAIL` | não* | — | *Se informado, `ADMIN_PASSWORD` também é obrigatório |
-| `ADMIN_PASSWORD` | não* | — | Mínimo 8 caracteres, máximo 72 bytes. Cria ou atualiza o admin no boot |
+| Variável | Obrigatória | Uso |
+|---|---|---|
+| `DATABASE_URL` | sim | PostgreSQL da API local; Supabase pooler em produção. |
+| `DATABASE_URL_TEST` | testes | Deve apontar para `alimenta_campus_test`; testes recusam outro banco. |
+| `MIGRATION_DATABASE_URL` | comandos de manutenção | Conexão de owner/direct/session para migrações e seeds explícitos. |
+| `JWT_SECRET` | sim | Mínimo 32 bytes, segredo HS256. |
+| `RATE_LIMIT_SECRET` | sim | Mínimo 32 bytes, chave HMAC para identificar conta/IP sem guardar valores brutos. |
+| `FRONTEND_ORIGIN` | não | Origem CORS exata; local padrão `http://localhost:5173`. |
+| `TRUST_PROXY_HOPS` | não | Inteiro de saltos confiáveis; local padrão `0`. Não configurar `true`. |
+| `PORT` | não | Porta local da API; padrão `3000`. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | seed | Credenciais fornecidas ao comando de seed, nunca processadas no boot. |
+| `DEMO_STUDENT_EMAIL`, `DEMO_STUDENT_PASSWORD` | seed demo | Conta de aluno fictícia; e-mail precisa terminar em `.invalid`. |
 
 ### `frontend/.env`
 
-| Variável | Obrigatória | Padrão | Descrição |
-|---|---|---|---|
-| `VITE_API_URL` | não | `http://localhost:3000` | URL base da API |
+| Variável | Uso |
+|---|---|
+| `VITE_API_URL` | Desenvolvimento local: `http://localhost:3000`. Em produção deixar ausente para usar same-origin. |
+
+Não colocar segredos de banco, JWT, seed, cookie ou token em `VITE_*`, Postman exportado ou Git.
 
 ---
-
 ## 5. Setup local do zero
 
-```bash
-# 1. Dependências (na raiz — instala backend e frontend via workspaces)
+```powershell
 npm install
-
-# 2. Variáveis de ambiente
-cp backend/.env.example backend/.env
-# Edite backend/.env e preencha JWT_SECRET com um valor aleatório
-
-# 3. Conta admin (opcional, adicione no backend/.env)
-# ADMIN_EMAIL=admin@exemplo.com
-# ADMIN_PASSWORD=senha-segura-aqui
-
-# 4. Inicie os serviços em terminais separados
-npm run dev:backend   # API em http://localhost:3000
-npm run dev:frontend  # SPA em http://localhost:5173
-
-# 5. Criar conta de aluno (a tela de cadastro não existe ainda)
-curl -s -X POST http://localhost:3000/usuarios \
-  -H "Content-Type: application/json" \
-  -d '{"email":"aluno@udesc.br","senha":"SenhaComMais8Chars"}'
+Copy-Item backend/.env.example backend/.env
+# Gere JWT_SECRET e RATE_LIMIT_SECRET aleatórios, cada um com pelo menos 32 bytes.
+npm run db:up
+npm run migrate --workspace @alimenta-campus/backend
 ```
 
----
+Inicie `npm run dev:backend` e `npm run dev:frontend` em terminais separados. Abra `http://localhost:5173`; a API usa `http://localhost:3000`. Docker Compose roda PostgreSQL 17 e mapeia o host para `5433`; o banco de testes é `alimenta_campus_test`.
 
+O servidor não aplica migrações nem cria admins ao iniciar. Cadastro de estudante é `POST /usuarios`. Para demo local, preencha as variáveis `ADMIN_*` e `DEMO_STUDENT_*` no `.env` ignorado e rode `npm run seed:demo --workspace @alimenta-campus/backend` depois das migrações.
+
+---
 ## 6. Modelo de dados
 
 ### `usuarios`
 | Coluna | Tipo | Restrições |
 |---|---|---|
-| `id` | INTEGER PK AUTOINCREMENT | |
+| `id` | INTEGER GENERATED BY DEFAULT AS IDENTITY PK | |
 | `email` | TEXT NOT NULL | Preserva capitalização original |
 | `email_normalizado` | TEXT NOT NULL UNIQUE | Sempre lowercase, sem espaços |
 | `senha_hash` | TEXT NOT NULL | bcrypt custo 12 |
 | `papel` | TEXT NOT NULL DEFAULT `'aluno'` | CHECK IN (`'aluno'`, `'admin'`) |
-| `criado_em` | TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP | |
+| `criado_em` | TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP | |
 
 ### `refresh_tokens`
 | Coluna | Tipo | Descrição |
@@ -153,11 +152,14 @@ curl -s -X POST http://localhost:3000/usuarios \
 | `usuario_id` | INTEGER NOT NULL | FK → `usuarios.id` ON DELETE CASCADE |
 | `token_hash` | TEXT NOT NULL UNIQUE | SHA-256 do token real (o token bruto nunca é salvo) |
 | `familia_id` | TEXT NOT NULL | UUID que agrupa rotações de um mesmo login |
-| `expira_em` | INTEGER NOT NULL | Unix ms |
-| `revogado_em` | INTEGER | NULL = ativo; preenchido ao revogar |
-| `criado_em` | INTEGER NOT NULL | Unix ms |
+| `expira_em` | TIMESTAMPTZ NOT NULL | |
+| `revogado_em` | TIMESTAMPTZ | NULL = ativo; preenchido ao revogar |
+| `criado_em` | TIMESTAMPTZ NOT NULL | |
 
 Índice: `idx_refresh_tokens_familia` em `familia_id`.
+
+### `login_attempts`
+Persistência compartilhada do limitador: `scope_hash CHAR(64)` (HMAC-SHA-256, PK), `scope_kind` (`account` ou `ip`), contador e timestamps `TIMESTAMPTZ`. E-mail e IP brutos não são armazenados.
 
 ### `pedidos`
 | Coluna | Tipo | Descrição |
@@ -165,11 +167,11 @@ curl -s -X POST http://localhost:3000/usuarios \
 | `id` | TEXT PK | Formato `AC-XXXXXX` (3 bytes hex uppercase) |
 | `usuario_id` | INTEGER NOT NULL | FK → `usuarios.id` ON DELETE CASCADE |
 | `resumo` | TEXT NOT NULL DEFAULT `''` | String legível, ex: `"1x X-Burguer, 2x Suco"` (max 1000 chars) |
-| `itens_json` | TEXT NOT NULL DEFAULT `'[]'` | JSON serializado: `[{nome, quantidade}]` |
+| `itens_json` | JSONB NOT NULL DEFAULT `'[]'` | Array JSON `[{nome, quantidade}]` |
 | `status` | TEXT NOT NULL DEFAULT `'Recebido'` | Valores possíveis: ver seção 7 |
 | `criado_em` | TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP | |
 
-Índice: `idx_pedidos_usuario` em `usuario_id`.
+Índice: `idx_pedidos_usuario` em `usuario_id`, `criado_em`.
 
 ### `cardapios`
 | Coluna | Tipo | Descrição |
@@ -193,7 +195,7 @@ curl -s -X POST http://localhost:3000/usuarios \
 - **Access token:** expira em 15 minutos (`ACCESS_TOKEN_SECONDS = 900`). Payload: `{ sub: String(usuario.id) }`, algoritmo HS256.
 - **Refresh token:** expira em 14 dias. Armazenado apenas como hash SHA-256. Cookie `HttpOnly`, `Secure`, `SameSite=Strict`, `path=/auth`.
 - **Rotação de refresh token:** cada uso revoga o token atual e emite um novo dentro da mesma `familia_id`. Se um token já revogado for apresentado, **toda a família** é revogada (proteção contra reuso após roubo).
-- **Rate limiting de login:** 5 falhas por e-mail OU por IP em janela de 15 minutos → `429`. O limitador é in-memory; ao escalar para múltiplas instâncias, substituir por Redis.
+- **Rate limiting de login:** no máximo 5 tentativas por e-mail OU por IP em janela de 15 minutos → `429`. Reservas são atualizadas atomicamente no PostgreSQL; só HMAC de cada identidade é persistido.
 - **Status de pedido:** `'Recebido'` → `'Em preparação'` → `'Pronto para retirada'` → `'Finalizado'`. A API hoje só permite a transição para `'Pronto para retirada'` via `POST /admin/pedidos/:id/status`. As demais transições não têm rota implementada.
 - **Posse de pedido:** `GET /pedidos/:id` retorna `403` se o pedido existir mas pertencer a outro usuário (não `404`, para não vazar que o ID existe). `GET /pedidos` retorna apenas os pedidos do usuário autenticado.
 - **Itens do pedido:** array com 1 a 30 itens; cada item tem `nome` (string, max 100 chars) e `quantidade` (inteiro 1–50).
@@ -445,7 +447,7 @@ O frontend usa roteamento manual baseado em `window.location.pathname` — sem R
 | `/login` | `LoginView` | Nenhum |
 | `/home` | `Home` | Aluno |
 | `/recarga` | `Recharge` | Aluno (protótipo visual, sem backend) |
-| `/pedidos` | `Orders` | Aluno |
+| `/meus-pedidos` | `Orders` | Aluno |
 | `/novo-pedido` | `NewOrder` | Aluno |
 | `/cardapio` | `Menu` | Aluno |
 | `/admin` | `AdminDashboard` | Admin |
@@ -460,13 +462,13 @@ O componente raiz `App` em `App.jsx` faz o switch por `window.location.pathname`
 
 | Decisão | Escolha | Motivo |
 |---|---|---|
-| Banco de dados | SQLite via better-sqlite3 | MVP local, sem necessidade de servidor de banco separado |
+| Banco de dados | PostgreSQL via `pg`; Docker local e Supabase em produção | Mesmo dialecto no desenvolvimento, teste e produção |
 | ORM | Nenhum (SQL direto) | Queries simples, controle total, sem overhead |
 | Autenticação | JWT + refresh token rotativo em cookie | Access token curto em memória evita XSS; cookie HttpOnly evita acesso JS ao refresh |
-| Rate limiting | In-memory (`LoginAttemptLimiter`) | Suficiente para instância única de MVP; troca por Redis ao escalar |
+| Rate limiting | PostgreSQL com identificadores HMAC | Compartilhado entre instâncias serverless sem guardar e-mail/IP brutos |
 | Roteamento frontend | Manual por `window.location` | Protótipo evolutivo; sem dependência de React Router |
 | Componentes | Monolito em `App.jsx` | Projeto em estágio inicial; não foi dividido em arquivos por enquanto |
-| Migrações | Inline em `createDatabase()` com `CREATE TABLE IF NOT EXISTS` + `ALTER TABLE` condicional | Sem ferramenta de migração, adequado para MVP |
+| Migrações | Arquivos SQL versionados via comando explícito `migrate` | Não executa DDL no boot da API; conexão owner separada |
 | Soft delete em cardápios | Coluna `ativo` | Preserva histórico sem deletar registros; a rota `GET /cardapios` filtra `ativo = 1` |
 
 ---
@@ -474,13 +476,13 @@ O componente raiz `App` em `App.jsx` faz o switch por `window.location.pathname`
 ## 12. Dívida técnica conhecida
 
 - **`App.jsx` monolítico:** todos os componentes de página, lógica de roteamento e estilos importados em um único arquivo. Precisa ser dividido em módulos.
-- **Sem tela de cadastro:** usuários precisam ser criados via `curl`/Postman. A landing page tem um botão "Entrar com ID UDESC" que aponta para `/home` diretamente (sem autenticação real).
+- **Sem integração ID UDESC:** o login é próprio do projeto; as rotas de aluno e admin são protegidas e restauram a sessão via refresh cookie.
 - **Créditos não implementados:** saldo, recarga e histórico de movimentações existem apenas nos protótipos estáticos (`prototipos/`). Os valores exibidos na interface (250 créditos, histórico de transações) são hardcoded.
 - **Status de pedido incompleto:** só existe transição para `'Pronto para retirada'`. Transições para `'Em preparação'` e `'Finalizado'` não têm rota.
-- **Rate limiter in-memory:** perde estado ao reiniciar a API. Inadequado para múltiplas instâncias ou deploy em produção.
+- **Sem tela de cadastro:** usuários são criados via Postman; demonstrações usam comandos explícitos de seed.
 - **Sem paginação:** `GET /pedidos` e `GET /admin/pedidos` retornam todos os registros.
 - **Cardápios sem controle de duplicatas:** é possível criar múltiplos cardápios para o mesmo dia.
-- **`itens_json` como TEXT:** os itens do pedido são JSON serializado em texto. Não há consulta por item no banco.
+- **`itens_json` como JSONB:** armazenado no PostgreSQL; ainda não há consultas por item.
 - **Protótipos HTML desconectados:** `prototipos/` contém as telas originais sem autenticação real. São mantidos como referência de design mas não refletem o estado atual do backend.
 - **Sem recuperação de senha:** não há fluxo de reset implementado.
 
@@ -499,7 +501,7 @@ npm run test --workspace backend
 npm run test --workspace frontend
 ```
 
-Os testes do backend usam banco SQLite em memória (`':memory:'`) via `createTestContext()` em `backend/tests/helpers.js`. Cada teste cria e destrói seu próprio contexto isolado.
+Os testes do backend usam PostgreSQL Docker em `alimenta_campus_test`. `createTestContext()` cria um schema aleatório, aplica migrações e remove esse schema ao fechar o contexto. A URL de teste é recusada se apontar para outro banco.
 
 Cobertura atual:
 - Cadastro: normalização de email, custo bcrypt, validações de campo, duplicata
@@ -514,6 +516,8 @@ Cobertura atual:
 ## 14. Referências internas
 
 - `backend/src/app.js` — fonte de verdade das rotas, middlewares e regras de negócio
-- `backend/src/database.js` — fonte de verdade do schema e migrations
+- `backend/db/migrations/` — fonte de verdade do schema versionado
+- `backend/src/database.js` — pool PostgreSQL e transações
+- `backend/src/migrate.js` — aplicação explícita de migrações
 - `postman/Alimenta Campus - Local.postman_collection.json` — contratos de request/response documentados e testáveis manualmente
 - `README.md` — setup e visão geral (menos detalhado que este documento)
