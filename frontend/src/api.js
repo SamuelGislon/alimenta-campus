@@ -46,7 +46,7 @@ export async function login(email, senha) {
   });
   const payload = await readResponse(response);
   setAccessToken(payload.accessToken);
-  return payload.accessToken;
+  return { accessToken: payload.accessToken, papel: payload.papel || 'aluno' };
 }
 
 export async function refreshAccessToken() {

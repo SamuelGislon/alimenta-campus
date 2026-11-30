@@ -77,13 +77,20 @@ function createAuthMiddleware({ db, jwtSecret }) {
       if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
         return errorResponse(res, 401, 'token inválido ou expirado');
       }
-      const usuario = db.prepare('SELECT id FROM usuarios WHERE id = ?').get(usuarioId);
+      const usuario = db.prepare('SELECT id, papel FROM usuarios WHERE id = ?').get(usuarioId);
       if (!usuario) return errorResponse(res, 401, 'token inválido ou expirado');
       req.usuario = usuario;
       return next();
     } catch {
       return errorResponse(res, 401, 'token inválido ou expirado');
     }
+  };
+}
+
+function requireRole(role) {
+  return function roleGuard(req, res, next) {
+    if (req.usuario?.papel !== role) return errorResponse(res, 403, 'sem permissao');
+    return next();
   };
 }
 
@@ -112,6 +119,8 @@ export function createApp({
     now,
   });
   const requireAccessToken = createAuthMiddleware({ db, jwtSecret });
+  const requireAdmin = requireRole('admin');
+  const requireStudent = requireRole('aluno');
 
   app.disable('x-powered-by');
   app.use(cors({
@@ -170,7 +179,7 @@ export function createApp({
       }
 
       const usuario = db.prepare(`
-        SELECT id, email_normalizado, senha_hash
+        SELECT id, email_normalizado, senha_hash, papel
         FROM usuarios WHERE email_normalizado = ?
       `).get(emailNormalizado);
       const senhaConfere = usuario
@@ -187,7 +196,7 @@ export function createApp({
       const refreshToken = issueRefreshToken(db, usuario.id, familiaId, nowValue);
       const accessToken = issueAccessToken(usuario, jwtSecret);
       res.cookie(REFRESH_COOKIE, refreshToken, cookieOptions());
-      return res.json({ accessToken });
+      return res.json({ accessToken, papel: usuario.papel });
     } catch (error) {
       return next(error);
     }
@@ -224,7 +233,7 @@ export function createApp({
         return errorResponse(res, 401, 'sessão inválida ou expirada');
       }
 
-      const usuario = db.prepare('SELECT id FROM usuarios WHERE id = ?').get(savedToken.usuario_id);
+      const usuario = db.prepare('SELECT id, papel FROM usuarios WHERE id = ?').get(savedToken.usuario_id);
       if (!usuario) {
         clearRefreshCookie(res);
         return errorResponse(res, 401, 'sessão inválida ou expirada');
@@ -236,7 +245,7 @@ export function createApp({
       });
       const newRefreshToken = rotate();
       res.cookie(REFRESH_COOKIE, newRefreshToken, cookieOptions());
-      return res.json({ accessToken: issueAccessToken(usuario, jwtSecret) });
+      return res.json({ accessToken: issueAccessToken(usuario, jwtSecret), papel: usuario.papel });
     } catch (error) {
       return next(error);
     }
@@ -260,14 +269,74 @@ export function createApp({
   app.get('/pedidos', requireAccessToken, (req, res, next) => {
     try {
       const pedidos = db.prepare(`
-        SELECT id, resumo, criado_em
+        SELECT id, resumo, itens_json AS itens, status, criado_em
         FROM pedidos WHERE usuario_id = ?
         ORDER BY criado_em DESC, id DESC
       `).all(req.usuario.id);
-      return res.json(pedidos);
+      return res.json(pedidos.map((pedido) => ({ ...pedido, itens: JSON.parse(pedido.itens) })));
     } catch (error) {
       return next(error);
     }
+  });
+
+  app.post('/pedidos', requireAccessToken, requireStudent, (req, res, next) => {
+    try {
+      const items = req.body?.itens;
+      if (!Array.isArray(items) || items.length === 0 || items.length > 30) return errorResponse(res, 400, 'pedido invalido');
+      const normalized = items.map((item) => ({
+        nome: typeof item?.nome === 'string' ? item.nome.trim().slice(0, 100) : '',
+        quantidade: Number(item?.quantidade),
+      }));
+      if (normalized.some((item) => !item.nome || !Number.isInteger(item.quantidade) || item.quantidade < 1 || item.quantidade > 50)) {
+        return errorResponse(res, 400, 'pedido invalido');
+      }
+      const resumo = normalized.map((item) => `${item.quantidade}x ${item.nome}`).join(', ').slice(0, 1000);
+      const id = `AC-${randomBytes(3).toString('hex').toUpperCase()}`;
+      db.prepare('INSERT INTO pedidos (id, usuario_id, resumo, itens_json) VALUES (?, ?, ?, ?)')
+        .run(id, req.usuario.id, resumo, JSON.stringify(normalized));
+      return res.status(201).json({ id, resumo, itens: normalized, status: 'Recebido' });
+    } catch (error) { return next(error); }
+  });
+
+  app.get('/cardapios', requireAccessToken, (req, res, next) => {
+    try {
+      const rows = db.prepare('SELECT id, dia, titulo, descricao, preco_creditos, criado_em FROM cardapios WHERE ativo = 1 ORDER BY dia, id DESC').all();
+      return res.json(rows);
+    } catch (error) { return next(error); }
+  });
+
+  app.post('/admin/cardapios', requireAccessToken, requireAdmin, (req, res, next) => {
+    try {
+      const { dia, titulo, descricao = '', preco_creditos: preco } = req.body ?? {};
+      const price = Number(preco);
+      if (typeof dia !== 'string' || !dia.trim() || dia.length > 30 || typeof titulo !== 'string' || !titulo.trim() || titulo.length > 100
+        || typeof descricao !== 'string' || descricao.length > 500 || !Number.isInteger(price) || price < 1 || price > 100000) {
+        return errorResponse(res, 400, 'dados invalidos');
+      }
+      const result = db.prepare('INSERT INTO cardapios (dia, titulo, descricao, preco_creditos) VALUES (?, ?, ?, ?)')
+        .run(dia.trim(), titulo.trim(), descricao.trim(), price);
+      return res.status(201).json({ id: Number(result.lastInsertRowid), dia: dia.trim(), titulo: titulo.trim(), descricao: descricao.trim(), preco_creditos: price });
+    } catch (error) { return next(error); }
+  });
+
+  app.get('/admin/pedidos', requireAccessToken, requireAdmin, (_req, res, next) => {
+    try {
+      const pedidos = db.prepare(`
+        SELECT p.id, p.resumo, p.itens_json AS itens, p.status, p.criado_em, u.email
+        FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id
+        ORDER BY p.criado_em DESC, p.id DESC
+      `).all();
+      return res.json(pedidos.map((pedido) => ({ ...pedido, itens: JSON.parse(pedido.itens) })));
+    } catch (error) { return next(error); }
+  });
+
+  app.post('/admin/pedidos/:id/status', requireAccessToken, requireAdmin, (req, res, next) => {
+    try {
+      if (req.body?.status !== 'Pronto para retirada') return errorResponse(res, 400, 'status invalido');
+      const result = db.prepare('UPDATE pedidos SET status = ? WHERE id = ?').run(req.body.status, req.params.id);
+      if (!result.changes) return errorResponse(res, 404, 'nao encontrado');
+      return res.json({ id: req.params.id, status: req.body.status });
+    } catch (error) { return next(error); }
   });
 
   app.get('/pedidos/:id', requireAccessToken, (req, res, next) => {

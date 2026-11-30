@@ -80,6 +80,19 @@ Invoke-RestMethod `
 
 Depois, entre pela tela de login. O access token fica somente em memória; ao recarregar a aplicação, a sessão é restaurada pelo cookie de refresh.
 
+## Acesso da administração
+
+No arquivo `backend/.env`, configure as credenciais iniciais da cantina. Use uma senha própria com pelo menos 8 caracteres:
+
+```env
+ADMIN_EMAIL=admin@exemplo.com
+ADMIN_PASSWORD=troque-por-uma-senha-segura
+```
+
+Reinicie a API para criar ou atualizar essa conta administrativa. Acesse `http://localhost:5173/login` e entre com essas credenciais; contas de aluno continuam indo para a área de aluno. O painel administrativo fica em `/admin`.
+
+Administradores podem publicar cardápios, que aparecem na tela `Cardápio` dos alunos, acompanhar pedidos enviados e atualizar o status. Pedidos feitos por alunos autenticados são salvos no SQLite compartilhado.
+
 ## API disponível
 
 | Método e rota | Descrição |
@@ -90,6 +103,11 @@ Depois, entre pela tela de login. O access token fica somente em memória; ao re
 | `POST /auth/logout` | Revoga a sessão e limpa o cookie. |
 | `GET /pedidos` | Lista somente os pedidos do usuário autenticado. |
 | `GET /pedidos/:id` | Consulta um pedido próprio; retorna `403` se pertencer a outra conta e `404` se não existir. |
+| `POST /pedidos` | Registra um pedido do aluno autenticado. |
+| `GET /cardapios` | Lista cardápios publicados para usuários autenticados. |
+| `POST /admin/cardapios` | Publica um cardápio; requer papel de administrador. |
+| `GET /admin/pedidos` | Lista pedidos de todos os alunos; requer papel de administrador. |
+| `POST /admin/pedidos/:id/status` | Marca o pedido como `Pronto para retirada`; requer papel de administrador. |
 
 As rotas protegidas recebem `Authorization: Bearer <accessToken>`. O login permite até cinco falhas por e-mail e por IP em uma janela de 15 minutos; novas tentativas durante o bloqueio recebem `429`.
 

@@ -1,155 +1,150 @@
 import { useEffect, useState } from 'react';
-import { apiRequest, clearAccessToken, login, logout, refreshAccessToken } from './api.js';
+import { apiRequest, login, logout } from './api.js';
 import './styles.css';
+import './home.css';
+import './recharge.css';
+import './prototype.css';
+import './prototype-app.css';
 
-function LoginView({ onAuthenticated }) {
-  const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+const asset = (name) => `/prototipos-img/${name}`;
+const products = [
+  { id: 'x-burguer', name: 'Combo X-Burguer', description: 'X-Burguer artesanal acompanhado de Coca-Cola 250ml.', price: 50, image: 'image 3.png', icon: '🍔', featured: true },
+  { id: 'macarronada', name: 'Macarronada do dia', description: 'Molho caseiro e queijo ralado.', price: 50, image: 'image 4.png', icon: '🍝' },
+  { id: 'guarana', name: 'Guaraná 250ml', description: 'Bebida gelada para acompanhar.', price: 50, icon: '🥤' },
+  { id: 'suco', name: 'Suco natural', description: 'Sabores do dia, 300ml.', price: 40, icon: '🥤' },
+  { id: 'salada', name: 'Salada de frutas', description: 'Porção fresca com frutas da estação.', price: 30, icon: '🍓' },
+  { id: 'refrigerante', name: 'Refrigerante 250ml', description: 'Bebida gelada para acompanhar.', price: 50, icon: '🥫' },
+  { id: 'pastel', name: 'Pastel', description: 'Sabores variados, feito na hora.', price: 50, icon: '🥟' },
+  { id: 'agua', name: 'Água mineral', description: 'Garrafa de 500ml.', price: 20, icon: '💧' },
+];
+const weekly = [
+  ['Hoje', 'X-Burguer', 'Coca-Cola 250ml', 'image 3.png'],
+  ['Terça-feira', 'Macarronada', 'Guaraná 250ml', 'image 4.png'],
+  ['Quarta-feira', 'Arroz com frango', 'Salada fresca', 'image 4.png'],
+  ['Quinta-feira', 'Feijão tropeiro', 'Suco do dia', 'image 3.png'],
+  ['Sexta-feira', 'Macarronada', 'Guaraná 250ml', 'image 4.png'],
+];
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-    setSubmitting(true);
-    setError('');
-    try {
-      await login(email, senha);
-      await onAuthenticated();
-    } catch (requestError) {
-      if (requestError.status === 401) setError('E-mail ou senha inválidos.');
-      else if (requestError.status === 429) setError('Muitas tentativas. Aguarde 15 minutos para tentar novamente.');
-      else setError('Não foi possível conectar à API. Tente novamente.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <main className="login-layout">
-      <section className="login-brand" aria-label="Alimenta Campus">
-        <img className="brand-logo" src="/img/logo-alimenta-campus.png" alt="Alimenta Campus — UDESC" />
-        <p>Alimentação universitária mais simples, todos os dias.</p>
+function Landing() {
+  return <main className="landing-page"><img className="landing-bg" src={asset('background.png')} alt="" /><div className="landing-overlay" />
+    <div className="landing-container"><img className="landing-logo" src={asset('logo-alimenta-campus.png')} alt="Alimenta Campus — UDESC" />
+      <section className="landing-card"><h1>Bem-Vindo(a)!</h1><p className="subtitulo">Faça o login para continuar</p>
+        <a className="entry-button entry-udesc" href="/home"><img src={asset('logo-udesc.png')} alt="" /><span><b>Entrar com ID UDESC</b><small>Será redirecionado(a) para o site ID UDESC.</small></span><i>→</i></a>
+        <div className="landing-divider"><span />ou<span /></div>
+        <a className="entry-button entry-user" href="/login"><img src={asset('icon-user.png')} alt="" /><span><b>Entrar com usuário e senha</b><small>Uso para administradores da cantina.</small></span><i>→</i></a>
+        <div className="landing-notice"><img src={asset('icon-info.png')} alt="" /><p>O acesso ao sistema é exclusivo para alunos,<br /> servidores e comunidade da UDESC Alto Vale</p></div>
       </section>
-      <section className="login-card" aria-labelledby="login-title">
-        <h1 id="login-title">Bem-vindo(a)!</h1>
-        <p className="login-subtitle">Faça o login para continuar</p>
-        <form className="login-form" onSubmit={handleSubmit}>
-          <label htmlFor="email">E-mail</label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="username"
-            placeholder="seu.email@udesc.br"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-          <label htmlFor="senha">Senha</label>
-          <div className="password-field">
-            <input
-              id="senha"
-              name="senha"
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="current-password"
-              placeholder="Digite sua senha"
-              value={senha}
-              onChange={(event) => setSenha(event.target.value)}
-              required
-            />
-            <button type="button" className="show-password" onClick={() => setShowPassword((value) => !value)}>
-              {showPassword ? 'Ocultar' : 'Mostrar'}
-            </button>
-          </div>
-          {error && <p role="alert" className="form-error">{error}</p>}
-          <button className="primary-button" type="submit" disabled={submitting}>
-            {submitting ? 'Entrando…' : 'Entrar'}
-          </button>
-        </form>
-        <p className="login-footnote">Acesso de demonstração do Alimenta Campus.</p>
-      </section>
-    </main>
-  );
+    </div>
+  </main>;
 }
 
-function OrdersView({ orders, onLogout }) {
-  return (
-    <main className="orders-shell">
-      <header className="orders-header">
-        <img className="orders-logo" src="/img/logo-alimenta-campus.png" alt="Alimenta Campus" />
-        <button type="button" className="logout-button" onClick={onLogout}>Sair</button>
-      </header>
-      <section className="orders-content" aria-labelledby="orders-title">
-        <p className="eyebrow">Área do estudante</p>
-        <h1 id="orders-title">Meus pedidos</h1>
-        <p className="orders-intro">Seus pedidos vinculados à sua conta aparecem aqui.</p>
-        {orders.length === 0 ? (
-          <div className="empty-state">Você ainda não possui pedidos.</div>
-        ) : (
-          <ul className="orders-list">
-            {orders.map((order) => (
-              <li className="order-row" key={order.id}>
-                <div>
-                  <strong>{order.id}</strong>
-                  <span>{order.resumo}</span>
-                </div>
-                <time>{order.criado_em}</time>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
-  );
+function LoginView() {
+  const [email, setEmail] = useState(''); const [senha, setSenha] = useState(''); const [show, setShow] = useState(false); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  async function submit(e) { e.preventDefault(); setError(''); setBusy(true); try { const session = await login(email, senha); window.location.assign(session.papel === 'admin' ? '/admin' : '/home'); } catch (err) { setError(err.status === 401 ? 'E-mail ou senha inválidos.' : err.status === 429 ? 'Muitas tentativas. Aguarde e tente novamente.' : 'Não foi possível conectar à API.'); } finally { setBusy(false); } }
+  return <main className="login-prototype"><img className="login-bg" src={asset('background.png')} alt="" /><div className="login-overlay" /><div className="login-content"><img className="login-logo" src={asset('logo-alimenta-campus.png')} alt="Alimenta Campus — UDESC" />
+    <section className="login-prototype-card"><h1>Bem-Vindo(a)!</h1><p className="login-prototype-sub">Faça o login para continuar</p><form onSubmit={submit}>
+      <label htmlFor="login-email">E-mail</label><div className="prototype-input"><img src={asset('icon-user.png')} alt="" /><input id="login-email" type="email" placeholder="seu.email@udesc.br" value={email} onChange={e => setEmail(e.target.value)} required /></div>
+      <label className="password-label" htmlFor="login-password">Senha</label><div className="prototype-input"><img src={asset('icon-lock.png')} alt="" /><input id="login-password" type={show ? 'text' : 'password'} placeholder="Digite sua senha" value={senha} onChange={e => setSenha(e.target.value)} required /><button type="button" aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} onClick={() => setShow(!show)}><img src={asset(show ? 'icon-eyeoff.png' : 'icon-eye.png')} alt="" /></button></div>
+      <div className="login-options"><label><input type="checkbox" />Lembrar de mim</label><a href="#forgot" onClick={e => { e.preventDefault(); setError('Para redefinir a senha, fale com a equipe da cantina.'); }}>Esqueci minha senha</a></div>
+      {error && <p className="prototype-error" role="alert">{error}</p>}<button className="prototype-submit" disabled={busy}><img src={asset('icon-login.png')} alt="" />{busy ? 'Entrando…' : 'Entrar'}</button>
+    </form><div className="landing-divider"><span />ou<span /></div><a className="prototype-id" href="/"><img src={asset('logo-udesc-colorida.png')} alt="UDESC" /><span><b>Entrar com ID UDESC</b><small>Será redirecionado(a) para o site ID UDESC.</small></span><img className="arrow" src={asset('icon-arrow.png')} alt="" /></a></section></div></main>;
+}
+
+function SideNav({ active, adminTab, onAdminTab }) {
+  if (active === 'admin') {
+    const adminLinks = [['orders', 'Pedidos', 'icon-garfoefaca.png'], ['menus', 'Cardápios', 'icon-cardapio.png']];
+    return <aside className="sidebar"><img className="brand" src={asset('logo-alimenta-campus.png')} alt="Alimenta Campus" /><nav className="nav" aria-label="Menu da administração">{adminLinks.map(([id,label,icon])=><button type="button" key={id} className={`nav-link ${adminTab===id?'active':''}`} onClick={()=>onAdminTab(id)}><img src={asset(icon)} alt="" />{label}</button>)}</nav><a className="logout" href="/" onClick={async e=>{e.preventDefault();try{await logout();}finally{window.location.assign('/');}}}><img src={asset('icon-sair.png')} alt=""/><span>Sair</span></a></aside>;
+  }
+  const links = [['home', 'Início', 'icon-home.png'], ['recarga', 'Recarregar', 'icon-carteira.png'], ['pedidos', 'Pedidos', 'icon-garfoefaca.png'], ['cardapio', 'Cardápio', 'icon-cardapio.png'], ['ajuda', 'Ajuda', 'icon-interrogação.png']];
+  return <aside className="sidebar"><img className="brand" src={asset('logo-alimenta-campus.png')} alt="Alimenta Campus" /><nav className="nav" aria-label="Menu principal">{links.map(([id, label, icon]) => <a key={id} className={`nav-link ${active === id ? 'active' : ''}`} href={id === 'ajuda' ? '#ajuda' : `/${id}`} onClick={id === 'ajuda' ? e => { e.preventDefault(); window.alert('Precisa de ajuda? Procure a equipe da cantina da UDESC Alto Vale.'); } : undefined}><img src={asset(icon)} alt="" />{label}</a>)}</nav><a className="logout" href="/" onClick={async e => { e.preventDefault(); try { await logout(); } finally { window.location.assign('/'); } }}><img src={asset('icon-sair.png')} alt="" /><span>Sair</span></a></aside>;
+}
+
+function Shell({ active, children, adminTab, onAdminTab }) { return <div className="app"><SideNav active={active} adminTab={adminTab} onAdminTab={onAdminTab} /><main className={`main ${active}-main`}><div className="content">{children}</div></main></div>; }
+
+function Home() {
+  return <Shell active="home"><header className="home-welcome"><div><h1>Olá Usuário 👋</h1><p>Bem-vindo ao Alimenta Campus, aqui você poderá realizar recargas de crédito,<br className="desktop-break" /> consultar cardápio e realizar seus pedidos. Caso necessite de informações acesse a aba de ajuda.</p></div><a className="home-cta" href="/novo-pedido"><span className="home-cta-icon">+</span><span className="home-cta-copy"><strong>Fazer novo pedido</strong><span>Escolha seu lanche e retire na cantina sem fila.</span></span><img className="home-cta-arrow" src={asset('Arrow right (2).png')} alt="" /></a></header>
+    <div className="summary"><article className="summary-card"><span className="icon-disc"><img src={asset('icon-carteira-verde.png')} alt="" /></span><div className="summary-copy"><strong>Meu Saldo</strong><span>250 créditos</span></div></article><article className="summary-card"><span className="icon-disc"><img src={asset('icon-dia.png')} alt="" /></span><div className="summary-copy"><strong>Total de Refeições</strong><span>1.000 créditos</span></div></article></div>
+    <div className="dashboard"><section className="panel menu-panel"><h2 className="panel-title"><img src={asset('icon-cardapio.png')} alt="" />Card&aacute;pio do dia</h2><article className="meal"><div className="meal-head"><strong><img src={asset('icon-dia.png')} alt="" />Hoje</strong><span className="hours">Almoço</span></div><div className="meal-body"><img src={asset('image 3.png')} alt="X-Burguer" /><div><ul className="meal-list"><li>X-Burguer</li><li>Coca-Cola 250ml</li></ul><span className="meal-price">50 créditos</span></div></div></article></section>
+      <div className="right-col"><section className="panel status"><img src={asset('icon-check.png')} alt="" /><div><strong>Restaurante Aberto</strong><span>Almoço disponível até as 13:00</span></div></section><section className="panel history"><h2 className="history-title"><img src={asset('icon-historico.png')} alt="" />Últimas movimentações</h2><div className="table"><div className="row header"><b>Data</b><b>Descrição</b><b>Valor</b><b>Saldo</b></div>{[['18/09/2025','Recarga via PIX','+100 créditos','250 créditos','positive'],['18/09/2025','Refeição (Janta)','-50 créditos','150 créditos','negative'],['18/09/2025','Refeição (Almoço)','-50 créditos','200 créditos','negative'],['18/09/2025','Recarga via PIX','+200 créditos','250 créditos','positive']].map((r,i)=><div className="row" key={i}><span>{r[0]}</span><span className="wallet-cell">{r[1]}</span><span className={r[4]}>{r[2]}</span><span>{r[3]}</span></div>)}</div></section></div>
+    </div></Shell>;
+}
+
+function Recharge() {
+  const [value, setValue] = useState(30); const [copied, setCopied] = useState(false); const [custom, setCustom] = useState(''); const pix = '00020126580014BR.GOV.BCB.PIX';
+  const amount = custom ? Number(custom) || 0 : value;
+  return <Shell active="recarga"><section className="top"><header className="heading"><h1>Adicionando Créditos</h1><p>Adicione créditos com pix para resgatar suas refeições na cantina. Cada R$ 1,00 é equivalente a 10 créditos.</p></header><article className="balance"><span className="wallet-circle"><img src={asset('wallet-pictogram.png')} alt="" /></span><div className="balance-copy"><strong>Seu Saldo Atual</strong><span>1000 Créditos</span></div><a href="#historico" className="history-btn">Ver Hist&oacute;rico de Recargas<img src={asset('icon-historico.png')} alt="" /></a></article></section>
+    <section className="panel values-panel"><h2 className="step-title"><span className="step">1</span>Escolha o valor da recarga</h2><div className="values" role="radiogroup" aria-label="Valor da recarga">{[10,20,30,50].map(n=><label key={n} className="value"><input type="radio" name="recharge" checked={value===n&&!custom} onChange={()=>{setCustom('');setValue(n);}} /><strong>R$ {n},00</strong><span>({n*10} créditos)</span></label>)}</div><label className="other"><input type="radio" name="recharge" checked={Boolean(custom)} onChange={()=>{if(!custom)setCustom('10');}} /><span className="currency">R$</span><input className="other-input" type="number" min="10" step="0.01" placeholder="Outro valor (mín. R$ 10,00)" aria-label="Outro valor da recarga" value={custom} onChange={e=>setCustom(e.target.value)} /></label></section>
+    <section className="panel pix-panel"><h2 className="step-title"><span className="step">2</span>Pagamento via PIX</h2><div className="pix-content"><div className="qr-side"><img className="qr" src={asset('recharge-qr.png')} alt="QR Code PIX de exemplo" /><p className="qr-note">Escaneie o QR Code com o app do seu banco ou copie o código</p></div><div className="payment"><strong>Valor da recarga</strong><p className="amount">R$ {amount.toFixed(2).replace('.', ',')}</p><p className="credits">({amount*10} créditos)</p><div className="key-card"><div className="key-top"><img src={asset('pix-pictogram.png')} alt="" /><span className="key-label"><strong>Chave pix (copia e cola)</strong></span></div><button className="copy" onClick={async()=>{try{await navigator.clipboard.writeText(pix);setCopied(true);}catch{setCopied(false);}}}><span className="copy-icon" />{copied?'Código copiado!':'Copiar código'}</button></div></div></div></section></Shell>;
+}
+
+function Menu() {
+  const [adminMenus, setAdminMenus] = useState([]);
+  useEffect(() => { apiRequest('/cardapios').then((rows) => setAdminMenus(Array.isArray(rows) ? rows : [])).catch(() => setAdminMenus([])); }, []);
+  const standards = [['🥤','Suco natural','40'],['🥫','Refrigerante','50'],['🥟','Pastel','50'],['💧','Água mineral','20']];
+  return <Shell active="cardapio"><header className="page-header"><div><h1>Cardápio da semana</h1><p className="page-intro">Consulte as refeições programadas e as opções disponíveis todos os dias.</p></div><a className="primary-action" href="/novo-pedido"><span className="action-icon">+</span>Fazer novo pedido</a></header>{adminMenus.length > 0 && <section className="admin-menu-list"><div className="admin-section-title"><h2>Cardápios publicados pela cantina</h2><span>{adminMenus.length} opções</span></div><div className="admin-menu-grid">{adminMenus.map((item)=><article className="admin-menu-card" key={item.id}><span className="admin-menu-day">{formatMenuDate(item.dia)}</span><h3>{item.titulo}</h3><p>{item.descricao || 'Disponível para pedido na cantina.'}</p><strong>{item.preco_creditos} créditos</strong></article>)}</div></section>}<section className="week-menu-panel catalog-panel"><div className="week-menu-heading"><div><h2>Refeições da semana</h2><p>O lanche do dia tem valor de 50 créditos.</p></div><span className="week-menu-note">Valores em créditos</span></div><div className="week-menu-grid">{weekly.map(([day,food,drink,image],i)=><article className={`week-card ${i===0?'is-today':''}`} key={day}><div className="week-card-head"><strong>{day}</strong><span>Almoço</span></div><div className="week-card-body"><div className="week-card-photo"><img src={asset(image)} alt={food} /></div><ul className="week-card-items"><li>{food}</li><li>{drink}</li><span>50 créditos</span></ul></div></article>)}</div></section><section className="standard-products panel"><div className="standard-products-heading"><div><h2>Produtos padrão da cantina</h2><p>Opções disponíveis todos os dias para complementar seu pedido.</p></div><span className="standard-products-note">Valores em créditos</span></div><div className="standard-products-grid">{standards.map(([icon,name,price])=><article className="standard-product" key={name}><span className="standard-product-icon">{icon}</span><div><strong>{name}</strong><span>{price} créditos</span></div></article>)}</div></section></Shell>;
+}
+
+const sampleOrders = [
+  { id:'AC-1048',date:'Hoje, 11:42',status:'Pronto para retirada',kind:'ready',items:['1x Combo X-Burguer — 50 créditos','Inclui Coca-Cola 250ml','Pagamento: créditos UDESC'],summary:'X-Burguer + Coca-Cola 250ml',count:2,total:50,note:'Retire no balcão da cantina' },
+  { id:'AC-1046',date:'Hoje, 11:18',status:'Em preparação',kind:'preparing',items:['1x Macarronada do dia — 50 créditos','Pagamento: créditos UDESC'],summary:'Macarronada do dia',count:1,total:50,note:'Aguarde a preparação do pedido' },
+  { id:'AC-1042',date:'Ontem, 12:07',status:'Recebido',kind:'received',items:['1x Prato do dia — 50 créditos','1x Suco natural — 40 créditos','1x Salada de frutas — 30 créditos'],summary:'Prato do dia + suco + salada de frutas',count:3,total:120,note:'A cantina está organizando seu pedido' },
+  { id:'AC-1036',date:'18/09/2025, 12:36',status:'Finalizado',kind:'finished',items:['1x Macarronada — 50 créditos','1x Guaraná 250ml — 50 créditos'],summary:'Macarronada + Guaraná 250ml',count:2,total:100,note:'Pedido retirado na cantina' },
+];
+function Orders() {
+  const [expanded,setExpanded]=useState({}); let recent=null; try{recent=JSON.parse(localStorage.getItem('alimenta-campus-last-order'));}catch{}
+  const orders=[...(recent?[{...recent,status:'Recebido',kind:'received',date:recent.date||'Agora',note:'A cantina já recebeu seu pedido',summary:recent.items.map(x=>x.name).join(' + '),count:recent.items.reduce((n,x)=>n+x.quantity,0),total:recent.items.reduce((n,x)=>n+x.price*x.quantity,0),items:recent.items.map(x=>`${x.quantity}x ${x.name} — ${x.price*x.quantity} créditos`)}]:[]),...sampleOrders];
+  return <Shell active="pedidos"><header className="page-header"><div><h1>Meus pedidos</h1><p className="page-intro">Acompanhe seus pedidos e veja quando é hora de retirar seu lanche.</p></div><a className="primary-action" href="/novo-pedido"><span className="action-icon">+</span>Fazer novo pedido</a></header>{new URLSearchParams(location.search).has('confirmado')&&<div className="notice"><span className="notice-icon">✓</span><span>Pedido confirmado! A cantina já recebeu sua solicitação.</span></div>}<section><div className="section-heading"><h2>Pedidos recentes</h2><span>Últimos 30 dias</span></div><div className="order-list">{orders.map((o,i)=><article className="order-card" key={`${o.id}-${i}`}><div className="order-card-header"><div><span className="order-number">Pedido #{o.id}</span><span className="order-date">{o.date}</span></div><span className={`status-chip status-${o.kind}`}>{o.status}</span></div><div className="order-card-body"><div className="order-items"><strong>{o.count} {o.count===1?'item':'itens'}</strong><span>{o.summary}</span></div><div className="order-total"><small>Total</small><strong>{o.total} créditos</strong></div></div><div className="order-card-footer"><span className="pickup-note">{o.note}</span><button className="details-toggle" aria-expanded={Boolean(expanded[i])} onClick={()=>setExpanded({...expanded,[i]:!expanded[i]})}>{expanded[i]?'Ocultar detalhes':'Ver detalhes'}</button></div>{expanded[i]&&<div className="order-details"><ul>{o.items.map(x=><li key={x}>{x}</li>)}</ul></div>}</article>)}</div></section></Shell>;
+}
+
+function NewOrder() {
+  const [quantities,setQuantities]=useState(()=>{try{return JSON.parse(localStorage.getItem('alimenta-campus-cart'))||{};}catch{return {};}}); const [message,setMessage]=useState('');
+  const [adminMenus,setAdminMenus]=useState([]); const [submitting,setSubmitting]=useState(false);
+  useEffect(()=>{apiRequest('/cardapios').then(rows=>setAdminMenus(Array.isArray(rows)?rows:[])).catch(()=>setAdminMenus([]));},[]);
+  useEffect(()=>localStorage.setItem('alimenta-campus-cart',JSON.stringify(quantities)),[quantities]);
+  const orderProducts=[...products,...adminMenus.map(item=>({id:`admin-${item.id}`,cardapioId:item.id,name:item.titulo,description:item.descricao,price:item.preco_creditos,icon:'🍽️'}))];
+  const count=Object.values(quantities).reduce((a,b)=>a+b,0); const total=orderProducts.reduce((sum,p)=>sum+p.price*(quantities[p.id]||0),0);
+  function change(id,delta){setQuantities(prev=>{const n={...prev,[id]:(prev[id]||0)+delta};if(n[id]<=0)delete n[id];return n;});setMessage('');}
+  async function confirm(){if(!count)return;setSubmitting(true);setMessage('');const items=orderProducts.filter(p=>quantities[p.id]).map(p=>({nome:p.name,quantidade:quantities[p.id]}));try{const saved=await apiRequest('/pedidos',{method:'POST',body:{itens:items}});localStorage.setItem('alimenta-campus-last-order',JSON.stringify({id:saved.id,date:'Hoje, '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),items:orderProducts.filter(p=>quantities[p.id]).map(p=>({name:p.name,price:p.price,quantity:quantities[p.id]})),total}));localStorage.removeItem('alimenta-campus-cart');window.location.assign('/pedidos?confirmado=1');}catch{setMessage('Entre com sua conta de aluno e tente novamente.');}finally{setSubmitting(false);}}
+  return <Shell active="pedidos"><a className="back-link" href="/pedidos">← Voltar para pedidos</a><header className="page-header"><div><h1>Fazer novo pedido</h1><p className="page-intro">Escolha seus itens e confira o resumo antes de confirmar.</p></div></header><div className="order-layout"><section className="catalog-panel" aria-labelledby="catalog-title"><h2 className="catalog-title" id="catalog-title">Cardápio</h2><p className="catalog-subtitle">Disponível para retirada hoje na cantina. Valores em créditos: R$ 1,00 = 10 créditos.</p>{orderProducts.filter(p=>p.featured).map(p=><article className="featured-product" key={p.id}><span className="featured-label">Lanche do dia</span><div className="product-photo"><img src={asset(p.image)} alt={p.name} /></div><ProductCopy product={p} quantity={quantities[p.id]||0} onAdd={()=>change(p.id,1)} /></article>)}<h3 className="menu-group-title">Outros produtos</h3><div className="product-grid">{orderProducts.filter(p=>!p.featured).map(p=><article className="product-card" key={p.id}><div className="product-photo">{p.image?<img src={asset(p.image)} alt={p.name}/>:<span>{p.icon}</span>}</div><ProductCopy product={p} quantity={quantities[p.id]||0} onAdd={()=>change(p.id,1)} /></article>)}</div></section>
+      <aside className="cart-panel"><div className="cart-heading"><h2>Resumo do pedido</h2><span className="cart-count">{count} {count===1?'item':'itens'}</span></div>{count===0&&<div className="cart-empty">Seu pedido está vazio.<br/>Adicione um item do cardápio para começar.</div>}<div className="cart-items">{orderProducts.filter(p=>quantities[p.id]).map(p=><div className="cart-item" key={p.id}><div><span className="cart-item-name">{p.name}</span><span className="cart-item-price">{p.price} créditos cada</span></div><div className="quantity-control"><button className="quantity-button" aria-label={`Remover uma unidade de ${p.name}`} onClick={()=>change(p.id,-1)}>−</button><span className="quantity-value">{quantities[p.id]}</span><button className="quantity-button" aria-label={`Adicionar uma unidade de ${p.name}`} onClick={()=>change(p.id,1)}>+</button></div></div>)}</div><div className="cart-totals"><div className="cart-total-row"><span>Subtotal</span><strong>{total} créditos</strong></div><div className="cart-total-row total"><span>Total</span><strong>{total} créditos</strong></div></div><button className="confirm-action" disabled={!count||submitting} onClick={confirm}>{submitting?'Enviando…':'Confirmar pedido'}</button><p className="cart-message" aria-live="polite">{message}</p></aside></div></Shell>;
+}
+function ProductCopy({product,quantity,onAdd}) { return <div className="product-copy"><h3 className="product-name">{product.name}</h3><p className="product-description">{product.description}</p><strong className="product-price">{product.price} créditos</strong><button className="product-add" onClick={onAdd}>{quantity?'Adicionar mais':'Adicionar'}</button></div>; }
+
+function localDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+}
+
+function formatMenuDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return value;
+  const [year,month,day]=value.split('-').map(Number);
+  return new Date(year,month-1,day,12).toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});
+}
+
+function AdminDashboard() {
+  const [tab,setTab]=useState('orders');
+  const [menus,setMenus]=useState([]); const [orders,setOrders]=useState([]);
+  const [selectedDate,setSelectedDate]=useState(()=>localDateKey(new Date()));
+  const [visibleMonth,setVisibleMonth]=useState(()=>{const date=new Date();return new Date(date.getFullYear(),date.getMonth(),1);});
+  const [form,setForm]=useState(()=>({dia:localDateKey(new Date()),titulo:'',descricao:'',preco_creditos:'50'})); const [error,setError]=useState(''); const [message,setMessage]=useState(''); const [busy,setBusy]=useState(false);
+  const monthLabel=visibleMonth.toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  const firstDay=new Date(visibleMonth.getFullYear(),visibleMonth.getMonth(),1);
+  const offset=(firstDay.getDay()+6)%7;
+  const dayCount=new Date(visibleMonth.getFullYear(),visibleMonth.getMonth()+1,0).getDate();
+  const cellCount=Math.ceil((offset+dayCount)/7)*7;
+  const calendarDays=Array.from({length:cellCount},(_,index)=>new Date(visibleMonth.getFullYear(),visibleMonth.getMonth(),index-offset+1));
+  const menuDates=new Set(menus.map(menu=>menu.dia));
+  function selectDate(date){const key=localDateKey(date);setSelectedDate(key);setForm(current=>({...current,dia:key}));if(date.getMonth()!==visibleMonth.getMonth()||date.getFullYear()!==visibleMonth.getFullYear())setVisibleMonth(new Date(date.getFullYear(),date.getMonth(),1));}
+  async function load(){try{const [menuRows,orderRows]=await Promise.all([apiRequest('/cardapios'),apiRequest('/admin/pedidos')]);setMenus(menuRows);setOrders(orderRows);}catch{setError('Não foi possível carregar os dados. Entre com uma conta administradora.');}}
+  useEffect(()=>{load();},[]);
+  async function addMenu(event){event.preventDefault();setError('');setMessage('');setBusy(true);try{await apiRequest('/admin/cardapios',{method:'POST',body:{...form,preco_creditos:Number(form.preco_creditos)}});setForm({...form,titulo:'',descricao:''});setMessage('Cardápio publicado para os alunos.');await load();}catch(err){setError(err.status===403?'Esta conta não tem perfil de administrador.': 'Não foi possível salvar. Confira os campos e tente novamente.');}finally{setBusy(false);}}
+  async function changeStatus(order){try{await apiRequest(`/admin/pedidos/${encodeURIComponent(order.id)}/status`,{method:'POST',body:{status:'Pronto para retirada'}});await load();}catch{setError('Falha ao atualizar o pedido.');}}
+  return <Shell active="admin" adminTab={tab} onAdminTab={setTab}><header className="page-header"><div><p className="eyebrow">Painel da cantina</p><h1>Administração</h1><p className="page-intro">Publique cardápios para os alunos e acompanhe os pedidos recebidos.</p></div></header>{error&&<p className="admin-message error" role="alert">{error}</p>}{message&&<p className="admin-message success" role="status">{message}</p>}<div className={`admin-dashboard-grid admin-single-column`}>{tab==='menus'?<section className="panel admin-form-panel"><div className="admin-section-title"><div><h2>Publicar cardápio</h2><p>Escolha uma data e preencha as informações do prato.</p></div></div><div className="admin-calendar"><header className="admin-calendar-header"><button type="button" aria-label="Mês anterior" onClick={()=>setVisibleMonth(new Date(visibleMonth.getFullYear(),visibleMonth.getMonth()-1,1))}>‹</button><h3>{monthLabel}</h3><button type="button" aria-label="Próximo mês" onClick={()=>setVisibleMonth(new Date(visibleMonth.getFullYear(),visibleMonth.getMonth()+1,1))}>›</button></header><div className="admin-calendar-weekdays">{['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'].map(day=><span key={day}>{day}</span>)}</div><div className="admin-calendar-grid">{calendarDays.map(date=>{const key=localDateKey(date);const sameMonth=date.getMonth()===visibleMonth.getMonth();return <button type="button" key={key} className={`calendar-day ${sameMonth?'':'outside-month'} ${selectedDate===key?'selected-day':''} ${menuDates.has(key)?'has-menu':''}`} onClick={()=>selectDate(date)}><span>{date.getDate()}</span>{menuDates.has(key)&&<i aria-label="Já tem cardápio" />}</button>;})}</div><p className="calendar-selection">Data selecionada: <strong>{formatMenuDate(selectedDate)}</strong></p></div><form className="admin-menu-form" onSubmit={addMenu}><label>Data do cardápio<input type="date" required value={form.dia} onChange={e=>{if(e.target.value)selectDate(new Date(`${e.target.value}T12:00:00`));}} /></label><label>Nome do prato ou lanche<input required maxLength="100" value={form.titulo} onChange={e=>setForm({...form,titulo:e.target.value})} placeholder="Ex.: Prato do dia" /></label><label>Descrição<textarea maxLength="500" rows="3" value={form.descricao} onChange={e=>setForm({...form,descricao:e.target.value})} placeholder="Acompanhamentos ou informações do prato" /></label><label>Preço em créditos<input required type="number" min="1" max="100000" step="1" value={form.preco_creditos} onChange={e=>setForm({...form,preco_creditos:e.target.value})} /></label><button className="primary-action" disabled={busy}>{busy?'Publicando…':'Publicar cardápio'}</button></form><h3 className="admin-subheading">Já publicados ({menus.length})</h3><ul className="admin-published-list">{menus.map(menu=><li key={menu.id}><span><strong>{formatMenuDate(menu.dia)}: {menu.titulo}</strong><small>{menu.descricao}</small></span><b>{menu.preco_creditos} créditos</b></li>)}</ul></section>:<section className="panel admin-orders-panel"><div className="admin-section-title"><div><h2>Pedidos dos alunos</h2><p>Atualize o status conforme a cantina prepara cada pedido.</p></div><span>{orders.length} pedidos</span></div>{orders.length===0?<div className="cart-empty">Ainda não há pedidos enviados pelos alunos.</div>:<div className="admin-orders-list">{orders.map(order=><article className="admin-order-card" key={order.id}><div className="admin-order-heading"><div><strong>Pedido #{order.id}</strong><small>{order.email} · {order.criado_em}</small></div><span className={`status-chip ${order.status==='Pronto para retirada'?'status-ready':order.status==='Em preparação'?'status-preparing':order.status==='Finalizado'?'status-finished':'status-received'}`}>{order.status}</span></div><p>{order.resumo}</p><ul>{order.itens.map((item,i)=><li key={`${item.nome}-${i}`}>{item.quantidade}× {item.nome}</li>)}</ul>{order.status==='Pronto para retirada'?<span className="status-chip status-ready">Pronto para retirada</span>:<button className="primary-action ready-order-action" type="button" onClick={()=>changeStatus(order)}>Marcar pronto para retirada</button>}</article>)}</div>}</section>}</div></Shell>;
 }
 
 export default function App() {
-  const [ready, setReady] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [orders, setOrders] = useState([]);
-
-  async function loadOrders() {
-    const result = await apiRequest('/pedidos');
-    setOrders(Array.isArray(result) ? result : []);
-  }
-
-  useEffect(() => {
-    let active = true;
-    refreshAccessToken()
-      .then(async (token) => {
-        if (!active || !token) return;
-        await loadOrders();
-        if (active) setAuthenticated(true);
-      })
-      .catch(() => {
-        clearAccessToken();
-        if (active) setAuthenticated(false);
-      })
-      .finally(() => {
-        if (active) setReady(true);
-      });
-    return () => { active = false; };
-  }, []);
-
-  async function handleAuthenticated() {
-    await loadOrders();
-    setAuthenticated(true);
-  }
-
-  async function handleLogout() {
-    try {
-      await logout();
-    } finally {
-      clearAccessToken();
-      setAuthenticated(false);
-      setOrders([]);
-    }
-  }
-
-  if (!ready) {
-    return <main className="loading-screen" aria-live="polite">Carregando sessão…</main>;
-  }
-  if (!authenticated) return <LoginView onAuthenticated={handleAuthenticated} />;
-  return <OrdersView orders={orders} onLogout={handleLogout} />;
+  const path=location.pathname.replace(/\/$/,'')||'/';
+  const routes={'/':'landing','/index.html':'landing','/login':'login','/login.html':'login','/home':'home','/home.html':'home','/recarga':'recarga','/recarga.html':'recarga','/pedidos':'pedidos','/pedidos.html':'pedidos','/novo-pedido':'novo','/novo-pedido.html':'novo','/cardapio':'cardapio','/cardapio.html':'cardapio','/admin':'admin'};
+  const route=routes[path]||'landing';
+  useEffect(()=>{const titles={landing:'Alimenta Campus',login:'Login | Alimenta Campus',home:'Início | Alimenta Campus',recarga:'Recarga | Alimenta Campus',pedidos:'Pedidos | Alimenta Campus',novo:'Novo pedido | Alimenta Campus',cardapio:'Cardápio | Alimenta Campus',admin:'Administração | Alimenta Campus'};document.title=titles[route];document.body.classList.toggle('prototype-body',route==='landing'||route==='login');return()=>document.body.classList.remove('prototype-body');},[route]);
+  if(route==='landing')return <Landing/>; if(route==='login')return <LoginView/>; if(route==='home')return <Home/>; if(route==='recarga')return <Recharge/>; if(route==='pedidos')return <Orders/>; if(route==='novo')return <NewOrder/>; if(route==='admin')return <AdminDashboard/>; return <Menu/>;
 }
