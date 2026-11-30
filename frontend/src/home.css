@@ -59,13 +59,34 @@
             font-weight: 700;
             font-size: 17px;
             text-decoration: none;
-            padding: 0 14px
+            padding: 0 14px;
+            border: none;
+            background: none;
+            width: 100%;
+            cursor: pointer
         }
 
         .nav-link.active {
             background: var(--active)
         }
 
+        .nav-link {
+            transition: background .15s, transform .1s
+        }
+
+        .nav-link:not(.active):hover {
+            background: var(--deep);
+            cursor: pointer
+        }
+
+        .nav-link.active:hover {
+            background: #005a3a;
+            cursor: pointer
+        }
+
+        .nav-link:hover {
+            transform: translateX(3px)
+        }
         .nav-link img,
         .logout img {
             width: 25px;

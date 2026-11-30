@@ -67,11 +67,13 @@ a { color: inherit }
     font-weight: 700;
     text-decoration: none;
     padding: 0 14px;
-    white-space: nowrap
+    white-space: nowrap;
+    transition: background .15s, transform .1s
 }
 
-.nav-link:hover, .nav-link:focus-visible { background: rgba(255,255,255,.12) }
+.nav-link:hover, .nav-link:focus-visible { background: var(--deep); transform: translateX(3px) }
 .nav-link.active { background: var(--active) }
+.nav-link.active:hover { background: #005a3a }
 
 .nav-link img, .logout img {
     width: 30px;

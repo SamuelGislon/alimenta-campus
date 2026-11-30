@@ -1,5 +1,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
 
+/* Fonte consistente em todas as rotas */
+html, body {
+    font-family: Nunito, Arial, sans-serif;
+}
+
 body { min-width: 320px; }
 body.prototype-body { margin: 0; background: #06402b; font-family: Nunito, Arial, sans-serif; }
 button, input { font: inherit; }
@@ -98,7 +103,113 @@ button, input { font: inherit; }
 .admin-dashboard-grid.admin-single-column { grid-template-columns: minmax(0,1fr); }
 .sidebar .nav-link { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
 .sidebar .nav-link img[src*="icon-cardapio"] { width: 30px; height: 30px; transform: scale(1.35); }
-.ready-order-action { min-height: 40px; padding: 0 14px; font-size: 13px; }
+.ready-order-action {
+    display: block;
+    width: calc(100% - 36px);
+    margin: 12px 18px 15px;
+    min-height: 42px;
+    border: 0;
+    border-radius: 9px;
+    padding: 0 14px;
+    background: #1a6b35;
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s
+}
+.ready-order-action:hover { background: #145a2c; }
+
+/* Eyebrow do painel admin */
+.eyebrow {
+    margin-bottom: 4px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted)
+}
+
+/* Cards de pedido do admin — hierarquia mais clara */
+.admin-order-card {
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    overflow: hidden;
+    transition: box-shadow .15s
+}
+
+.admin-order-card:hover {
+    box-shadow: 0 4px 16px rgba(0,83,61,.10)
+}
+
+.admin-order-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--line);
+    background: #f7fbf9
+}
+
+.admin-order-heading strong {
+    font-size: 16px;
+    font-weight: 800;
+    display: block
+}
+
+.admin-order-heading small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 12px
+}
+
+.admin-order-body {
+    padding: 13px 18px 15px
+}
+
+.admin-order-card > p {
+    margin: 0;
+    padding: 0 18px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--green)
+}
+
+.admin-order-card ul {
+    margin: 6px 0 0;
+    padding: 0 18px 0 36px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6
+}
+
+.admin-order-card .ready-order-action {
+    display: block;
+    width: calc(100% - 36px);
+    margin: 12px 18px 15px;
+    text-align: center
+}
+
+.admin-order-card .status-chip.status-ready {
+    display: block;
+    margin: 12px 18px 15px;
+    text-align: center;
+    padding: 10px 11px;
+    border-radius: 8px;
+    font-size: 13px
+}
+
+/* Status chips maiores no admin para leitura rápida */
+.admin-orders-panel .status-chip {
+    min-height: 32px;
+    padding: 0 14px;
+    font-size: 13px
+}
 .admin-form-panel, .admin-orders-panel { min-width: 0; padding: 20px; }
 .admin-section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .admin-section-title h2 { font-size: 21px; }
