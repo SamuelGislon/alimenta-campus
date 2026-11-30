@@ -32,6 +32,8 @@ describe('startup local da API', () => {
         JWT_SECRET: TEST_JWT_SECRET,
         RATE_LIMIT_SECRET: TEST_RATE_LIMIT_SECRET,
         FRONTEND_ORIGIN: 'http://localhost:5173',
+        ADMIN_EMAIL: 'admin.demo@alimenta-campus.invalid',
+        ADMIN_PASSWORD: 'Senha-admin-demo-123',
         PORT: '0',
       },
     });
@@ -40,6 +42,8 @@ describe('startup local da API', () => {
       await once(runtime.server, 'listening');
       const result = await pool.query("SELECT to_regclass('schema_migrations') AS table_name");
       expect(result.rows[0].table_name).toBeNull();
+      const users = await pool.query("SELECT to_regclass('usuarios') AS table_name");
+      expect(users.rows[0].table_name).toBeNull();
     } finally {
       await new Promise((resolve, reject) => {
         runtime.server.close((error) => error ? reject(error) : resolve());
