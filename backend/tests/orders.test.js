@@ -15,14 +15,18 @@ describe('rotas de pedidos protegidas', () => {
     colega = await registerUser(context, 'colega@udesc.br');
     tokenAluna = (await (await loginUser(context, 'aluna@udesc.br')).json()).accessToken;
     tokenColega = (await (await loginUser(context, 'colega@udesc.br')).json()).accessToken;
-    context.db.prepare('INSERT INTO pedidos (id, usuario_id, resumo) VALUES (?, ?, ?)')
-      .run('AC-101', aluna.id, 'Pedido da aluna');
-    context.db.prepare('INSERT INTO pedidos (id, usuario_id, resumo) VALUES (?, ?, ?)')
-      .run('AC-102', colega.id, 'Pedido da colega');
+    await context.pool.query(
+      'INSERT INTO pedidos (id, usuario_id, resumo) VALUES ($1, $2, $3)',
+      ['AC-101', aluna.id, 'Pedido da aluna'],
+    );
+    await context.pool.query(
+      'INSERT INTO pedidos (id, usuario_id, resumo) VALUES ($1, $2, $3)',
+      ['AC-102', colega.id, 'Pedido da colega'],
+    );
   });
 
   afterEach(async () => {
-    await context.close();
+    if (context) await context.close();
   });
 
   it('retorna 401 sem token, com token inválido ou expirado', async () => {

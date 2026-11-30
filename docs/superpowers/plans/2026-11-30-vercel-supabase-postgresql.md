@@ -93,6 +93,7 @@
 - Modify: backend/tests/session.test.js
 - Modify: backend/tests/orders.test.js
 - Create: backend/tests/catalogs.test.js
+- Create: backend/tests/server-startup.test.js
 - Modify: backend/package.json
 
 **Interfaces:**

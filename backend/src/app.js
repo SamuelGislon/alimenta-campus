@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import { withTransaction } from './database.js';
 import { LoginAttemptLimiter } from './login-limiter.js';
 
 const ACCESS_TOKEN_SECONDS = 15 * 60;
@@ -16,9 +17,7 @@ function normalizeEmail(email) {
 }
 
 function passwordIsValid(password) {
-  const characterCount = [...password].length;
-  const byteCount = Buffer.byteLength(password, 'utf8');
-  return characterCount >= 8 && byteCount <= 72;
+  return [...password].length >= 8 && Buffer.byteLength(password, 'utf8') <= 72;
 }
 
 function hashRefreshToken(token) {
@@ -48,12 +47,38 @@ function clearRefreshCookie(res) {
   });
 }
 
-function issueRefreshToken(db, usuarioId, familiaId, now) {
+function dateFromClock(now) {
+  return new Date(now());
+}
+
+function isoTimestamp(value) {
+  if (value instanceof Date) return value.toISOString();
+  return new Date(value).toISOString();
+}
+
+function calendarDate(value) {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
+function validCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const parsed = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+async function issueRefreshToken(executor, usuarioId, familiaId, nowValue) {
   const token = randomBytes(32).toString('base64url');
-  db.prepare(`
-    INSERT INTO refresh_tokens (usuario_id, token_hash, familia_id, expira_em, criado_em)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(usuarioId, hashRefreshToken(token), familiaId, now + REFRESH_TOKEN_MILLISECONDS, now);
+  await executor.query(
+    'INSERT INTO refresh_tokens (usuario_id, token_hash, familia_id, expira_em, criado_em) VALUES ($1, $2, $3, $4, $5)',
+    [
+      usuarioId,
+      hashRefreshToken(token),
+      familiaId,
+      new Date(nowValue.getTime() + REFRESH_TOKEN_MILLISECONDS),
+      nowValue,
+    ],
+  );
   return token;
 }
 
@@ -65,24 +90,30 @@ function issueAccessToken(usuario, jwtSecret) {
   );
 }
 
-function createAuthMiddleware({ db, jwtSecret }) {
-  return function requireAccessToken(req, res, next) {
+function createAuthMiddleware({ pool, jwtSecret }) {
+  return async function requireAccessToken(req, res, next) {
     const authorization = req.get('authorization') ?? '';
     const match = authorization.match(/^Bearer\s+([^\s]+)$/i);
     if (!match) return errorResponse(res, 401, 'token ausente');
 
+    let payload;
     try {
-      const payload = jwt.verify(match[1], jwtSecret, { algorithms: ['HS256'] });
-      const usuarioId = Number(payload.sub);
-      if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
-        return errorResponse(res, 401, 'token inválido ou expirado');
-      }
-      const usuario = db.prepare('SELECT id, papel FROM usuarios WHERE id = ?').get(usuarioId);
-      if (!usuario) return errorResponse(res, 401, 'token inválido ou expirado');
-      req.usuario = usuario;
-      return next();
+      payload = jwt.verify(match[1], jwtSecret, { algorithms: ['HS256'] });
     } catch {
       return errorResponse(res, 401, 'token inválido ou expirado');
+    }
+
+    const usuarioId = Number(payload.sub);
+    if (!Number.isSafeInteger(usuarioId) || usuarioId <= 0) {
+      return errorResponse(res, 401, 'token inválido ou expirado');
+    }
+    try {
+      const result = await pool.query('SELECT id, papel FROM usuarios WHERE id = $1', [usuarioId]);
+      if (!result.rows[0]) return errorResponse(res, 401, 'token inválido ou expirado');
+      req.usuario = result.rows[0];
+      return next();
+    } catch (error) {
+      return next(error);
     }
   };
 }
@@ -94,8 +125,18 @@ function requireRole(role) {
   };
 }
 
+function publicOrder(row) {
+  return {
+    id: row.id,
+    resumo: row.resumo,
+    itens: row.itens,
+    status: row.status,
+    criado_em: isoTimestamp(row.criado_em),
+  };
+}
+
 export function createApp({
-  db,
+  pool,
   jwtSecret,
   frontendOrigin = 'http://localhost:5173',
   now = Date.now,
@@ -104,7 +145,9 @@ export function createApp({
   loginWindowMs = 15 * 60 * 1000,
   logger = null,
 } = {}) {
-  if (!db) throw new Error('A conexão SQLite é obrigatória.');
+  if (!pool || typeof pool.query !== 'function') {
+    throw new Error('A conexão PostgreSQL é obrigatória.');
+  }
   if (typeof jwtSecret !== 'string' || Buffer.byteLength(jwtSecret, 'utf8') < 32) {
     throw new Error('JWT_SECRET deve conter pelo menos 32 bytes.');
   }
@@ -118,7 +161,7 @@ export function createApp({
     windowMs: loginWindowMs,
     now,
   });
-  const requireAccessToken = createAuthMiddleware({ db, jwtSecret });
+  const requireAccessToken = createAuthMiddleware({ pool, jwtSecret });
   const requireAdmin = requireRole('admin');
   const requireStudent = requireRole('aluno');
 
@@ -146,15 +189,16 @@ export function createApp({
 
       const senhaHash = await bcrypt.hash(senha, bcryptRounds);
       try {
-        const result = db.prepare(`
-          INSERT INTO usuarios (email, email_normalizado, senha_hash)
-          VALUES (?, ?, ?)
-        `).run(emailNormalizado, emailNormalizado, senhaHash);
-        return res.status(201).json({ id: Number(result.lastInsertRowid), email: emailNormalizado });
+        const result = await pool.query(
+          'INSERT INTO usuarios (email, email_normalizado, senha_hash) VALUES ($1, $2, $3) RETURNING id',
+          [emailNormalizado, emailNormalizado, senhaHash],
+        );
+        return res.status(201).json({
+          id: result.rows[0].id,
+          email: emailNormalizado,
+        });
       } catch (error) {
-        if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-          return errorResponse(res, 400, 'dados inválidos');
-        }
+        if (error.code === '23505') return errorResponse(res, 400, 'dados inválidos');
         throw error;
       }
     } catch (error) {
@@ -166,22 +210,22 @@ export function createApp({
     try {
       const email = req.body?.email;
       const senha = req.body?.senha;
-      if (typeof email !== 'string' || typeof senha !== 'string' || !EMAIL_PATTERN.test(normalizeEmail(email))) {
+      if (typeof email !== 'string' || typeof senha !== 'string'
+          || !EMAIL_PATTERN.test(normalizeEmail(email))) {
         return errorResponse(res, 400, 'dados inválidos');
       }
 
       const emailNormalizado = normalizeEmail(email);
-      const accountKey = `account:${emailNormalizado}`;
-      const ipKey = `ip:${req.ip}`;
-      const limiterKeys = [accountKey, ipKey];
+      const limiterKeys = ['account:' + emailNormalizado, 'ip:' + req.ip];
       if (loginLimiter.isBlocked(limiterKeys)) {
         return errorResponse(res, 429, 'muitas tentativas');
       }
 
-      const usuario = db.prepare(`
-        SELECT id, email_normalizado, senha_hash, papel
-        FROM usuarios WHERE email_normalizado = ?
-      `).get(emailNormalizado);
+      const result = await pool.query(
+        'SELECT id, email_normalizado, senha_hash, papel FROM usuarios WHERE email_normalizado = $1',
+        [emailNormalizado],
+      );
+      const usuario = result.rows[0];
       const senhaConfere = usuario
         && Buffer.byteLength(senha, 'utf8') <= 72
         && await bcrypt.compare(senha, usuario.senha_hash);
@@ -191,9 +235,9 @@ export function createApp({
       }
 
       loginLimiter.clear(limiterKeys);
-      const nowValue = now();
+      const nowValue = dateFromClock(now);
       const familiaId = randomUUID();
-      const refreshToken = issueRefreshToken(db, usuario.id, familiaId, nowValue);
+      const refreshToken = await issueRefreshToken(pool, usuario.id, familiaId, nowValue);
       const accessToken = issueAccessToken(usuario, jwtSecret);
       res.cookie(REFRESH_COOKIE, refreshToken, cookieOptions());
       return res.json({ accessToken, papel: usuario.papel });
@@ -202,7 +246,7 @@ export function createApp({
     }
   });
 
-  app.post('/auth/refresh', (req, res, next) => {
+  app.post('/auth/refresh', async (req, res, next) => {
     try {
       const token = req.cookies?.[REFRESH_COOKIE];
       if (!token) {
@@ -211,53 +255,72 @@ export function createApp({
       }
 
       const tokenHash = hashRefreshToken(token);
-      const savedToken = db.prepare(`
-        SELECT id, usuario_id, familia_id, expira_em, revogado_em
-        FROM refresh_tokens WHERE token_hash = ?
-      `).get(tokenHash);
-      if (!savedToken) {
-        clearRefreshCookie(res);
-        return errorResponse(res, 401, 'sessão inválida ou expirada');
-      }
+      const nowValue = dateFromClock(now);
+      const refreshed = await withTransaction(pool, async (client) => {
+        const result = await client.query(
+          'SELECT id, usuario_id, familia_id, expira_em, revogado_em FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE',
+          [tokenHash],
+        );
+        const savedToken = result.rows[0];
+        if (!savedToken) return null;
 
-      const nowValue = now();
-      if (savedToken.revogado_em !== null) {
-        db.prepare('UPDATE refresh_tokens SET revogado_em = COALESCE(revogado_em, ?) WHERE familia_id = ?')
-          .run(nowValue, savedToken.familia_id);
-        clearRefreshCookie(res);
-        return errorResponse(res, 401, 'sessão inválida ou expirada');
-      }
-      if (savedToken.expira_em <= nowValue) {
-        db.prepare('UPDATE refresh_tokens SET revogado_em = ? WHERE id = ?').run(nowValue, savedToken.id);
-        clearRefreshCookie(res);
-        return errorResponse(res, 401, 'sessão inválida ou expirada');
-      }
+        if (savedToken.revogado_em !== null) {
+          await client.query(
+            'UPDATE refresh_tokens SET revogado_em = COALESCE(revogado_em, $1) WHERE familia_id = $2',
+            [nowValue, savedToken.familia_id],
+          );
+          return null;
+        }
+        if (new Date(savedToken.expira_em).getTime() <= nowValue.getTime()) {
+          await client.query(
+            'UPDATE refresh_tokens SET revogado_em = $1 WHERE id = $2',
+            [nowValue, savedToken.id],
+          );
+          return null;
+        }
 
-      const usuario = db.prepare('SELECT id, papel FROM usuarios WHERE id = ?').get(savedToken.usuario_id);
-      if (!usuario) {
-        clearRefreshCookie(res);
-        return errorResponse(res, 401, 'sessão inválida ou expirada');
-      }
+        const userResult = await client.query(
+          'SELECT id, papel FROM usuarios WHERE id = $1',
+          [savedToken.usuario_id],
+        );
+        const usuario = userResult.rows[0];
+        if (!usuario) return null;
 
-      const rotate = db.transaction(() => {
-        db.prepare('UPDATE refresh_tokens SET revogado_em = ? WHERE id = ?').run(nowValue, savedToken.id);
-        return issueRefreshToken(db, usuario.id, savedToken.familia_id, nowValue);
+        await client.query(
+          'UPDATE refresh_tokens SET revogado_em = $1 WHERE id = $2',
+          [nowValue, savedToken.id],
+        );
+        const newRefreshToken = await issueRefreshToken(
+          client,
+          usuario.id,
+          savedToken.familia_id,
+          nowValue,
+        );
+        return { usuario, newRefreshToken };
       });
-      const newRefreshToken = rotate();
-      res.cookie(REFRESH_COOKIE, newRefreshToken, cookieOptions());
-      return res.json({ accessToken: issueAccessToken(usuario, jwtSecret), papel: usuario.papel });
+
+      if (!refreshed) {
+        clearRefreshCookie(res);
+        return errorResponse(res, 401, 'sessão inválida ou expirada');
+      }
+      res.cookie(REFRESH_COOKIE, refreshed.newRefreshToken, cookieOptions());
+      return res.json({
+        accessToken: issueAccessToken(refreshed.usuario, jwtSecret),
+        papel: refreshed.usuario.papel,
+      });
     } catch (error) {
       return next(error);
     }
   });
 
-  app.post('/auth/logout', (req, res, next) => {
+  app.post('/auth/logout', async (req, res, next) => {
     try {
       const token = req.cookies?.[REFRESH_COOKIE];
       if (token) {
-        const tokenHash = hashRefreshToken(token);
-        db.prepare('UPDATE refresh_tokens SET revogado_em = COALESCE(revogado_em, ?) WHERE token_hash = ?')
-          .run(now(), tokenHash);
+        await pool.query(
+          'UPDATE refresh_tokens SET revogado_em = COALESCE(revogado_em, $1) WHERE token_hash = $2',
+          [dateFromClock(now), hashRefreshToken(token)],
+        );
       }
       clearRefreshCookie(res);
       return res.status(204).end();
@@ -266,87 +329,138 @@ export function createApp({
     }
   });
 
-  app.get('/pedidos', requireAccessToken, (req, res, next) => {
+  app.get('/pedidos', requireAccessToken, async (req, res, next) => {
     try {
-      const pedidos = db.prepare(`
-        SELECT id, resumo, itens_json AS itens, status, criado_em
-        FROM pedidos WHERE usuario_id = ?
-        ORDER BY criado_em DESC, id DESC
-      `).all(req.usuario.id);
-      return res.json(pedidos.map((pedido) => ({ ...pedido, itens: JSON.parse(pedido.itens) })));
+      const result = await pool.query(
+        'SELECT id, resumo, itens_json AS itens, status, criado_em FROM pedidos WHERE usuario_id = $1 ORDER BY criado_em DESC, id DESC',
+        [req.usuario.id],
+      );
+      return res.json(result.rows.map(publicOrder));
     } catch (error) {
       return next(error);
     }
   });
 
-  app.post('/pedidos', requireAccessToken, requireStudent, (req, res, next) => {
+  app.post('/pedidos', requireAccessToken, requireStudent, async (req, res, next) => {
     try {
       const items = req.body?.itens;
-      if (!Array.isArray(items) || items.length === 0 || items.length > 30) return errorResponse(res, 400, 'pedido invalido');
+      if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
+        return errorResponse(res, 400, 'pedido invalido');
+      }
       const normalized = items.map((item) => ({
         nome: typeof item?.nome === 'string' ? item.nome.trim().slice(0, 100) : '',
         quantidade: Number(item?.quantidade),
       }));
-      if (normalized.some((item) => !item.nome || !Number.isInteger(item.quantidade) || item.quantidade < 1 || item.quantidade > 50)) {
+      if (normalized.some((item) => !item.nome || !Number.isInteger(item.quantidade)
+          || item.quantidade < 1 || item.quantidade > 50)) {
         return errorResponse(res, 400, 'pedido invalido');
       }
-      const resumo = normalized.map((item) => `${item.quantidade}x ${item.nome}`).join(', ').slice(0, 1000);
-      const id = `AC-${randomBytes(3).toString('hex').toUpperCase()}`;
-      db.prepare('INSERT INTO pedidos (id, usuario_id, resumo, itens_json) VALUES (?, ?, ?, ?)')
-        .run(id, req.usuario.id, resumo, JSON.stringify(normalized));
-      return res.status(201).json({ id, resumo, itens: normalized, status: 'Recebido' });
-    } catch (error) { return next(error); }
+      const resumo = normalized
+        .map((item) => item.quantidade + 'x ' + item.nome)
+        .join(', ')
+        .slice(0, 1000);
+      const id = 'AC-' + randomBytes(3).toString('hex').toUpperCase();
+      const result = await pool.query(
+        'INSERT INTO pedidos (id, usuario_id, resumo, itens_json) VALUES ($1, $2, $3, $4::jsonb) RETURNING id, resumo, itens_json AS itens, status, criado_em',
+        [id, req.usuario.id, resumo, JSON.stringify(normalized)],
+      );
+      return res.status(201).json(publicOrder(result.rows[0]));
+    } catch (error) {
+      return next(error);
+    }
   });
 
-  app.get('/cardapios', requireAccessToken, (req, res, next) => {
+  app.get('/cardapios', requireAccessToken, async (_req, res, next) => {
     try {
-      const rows = db.prepare('SELECT id, dia, titulo, descricao, preco_creditos, criado_em FROM cardapios WHERE ativo = 1 ORDER BY dia, id DESC').all();
-      return res.json(rows);
-    } catch (error) { return next(error); }
+      const result = await pool.query(
+        'SELECT id, dia, titulo, descricao, preco_creditos, criado_em FROM cardapios WHERE ativo = 1 ORDER BY dia, id DESC',
+      );
+      return res.json(result.rows.map((menu) => ({
+        ...menu,
+        dia: calendarDate(menu.dia),
+        criado_em: isoTimestamp(menu.criado_em),
+      })));
+    } catch (error) {
+      return next(error);
+    }
   });
 
-  app.post('/admin/cardapios', requireAccessToken, requireAdmin, (req, res, next) => {
+  app.post('/admin/cardapios', requireAccessToken, requireAdmin, async (req, res, next) => {
     try {
       const { dia, titulo, descricao = '', preco_creditos: preco } = req.body ?? {};
       const price = Number(preco);
-      if (typeof dia !== 'string' || !dia.trim() || dia.length > 30 || typeof titulo !== 'string' || !titulo.trim() || titulo.length > 100
-        || typeof descricao !== 'string' || descricao.length > 500 || !Number.isInteger(price) || price < 1 || price > 100000) {
+      if (!validCalendarDate(dia) || typeof titulo !== 'string' || !titulo.trim()
+          || titulo.length > 100 || typeof descricao !== 'string' || descricao.length > 500
+          || !Number.isInteger(price) || price < 1 || price > 100000) {
         return errorResponse(res, 400, 'dados invalidos');
       }
-      const result = db.prepare('INSERT INTO cardapios (dia, titulo, descricao, preco_creditos) VALUES (?, ?, ?, ?)')
-        .run(dia.trim(), titulo.trim(), descricao.trim(), price);
-      return res.status(201).json({ id: Number(result.lastInsertRowid), dia: dia.trim(), titulo: titulo.trim(), descricao: descricao.trim(), preco_creditos: price });
-    } catch (error) { return next(error); }
+      const normalized = {
+        dia,
+        titulo: titulo.trim(),
+        descricao: descricao.trim(),
+        preco_creditos: price,
+      };
+      const result = await pool.query(
+        'INSERT INTO cardapios (dia, titulo, descricao, preco_creditos) VALUES ($1, $2, $3, $4) RETURNING id, dia, titulo, descricao, preco_creditos, criado_em',
+        [normalized.dia, normalized.titulo, normalized.descricao, normalized.preco_creditos],
+      );
+      const menu = result.rows[0];
+      return res.status(201).json({
+        ...menu,
+        dia: calendarDate(menu.dia),
+        criado_em: isoTimestamp(menu.criado_em),
+      });
+    } catch (error) {
+      return next(error);
+    }
   });
 
-  app.get('/admin/pedidos', requireAccessToken, requireAdmin, (_req, res, next) => {
+  app.get('/admin/pedidos', requireAccessToken, requireAdmin, async (_req, res, next) => {
     try {
-      const pedidos = db.prepare(`
-        SELECT p.id, p.resumo, p.itens_json AS itens, p.status, p.criado_em, u.email
-        FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id
-        ORDER BY p.criado_em DESC, p.id DESC
-      `).all();
-      return res.json(pedidos.map((pedido) => ({ ...pedido, itens: JSON.parse(pedido.itens) })));
-    } catch (error) { return next(error); }
+      const result = await pool.query(
+        'SELECT p.id, p.resumo, p.itens_json AS itens, p.status, p.criado_em, u.email FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id ORDER BY p.criado_em DESC, p.id DESC',
+      );
+      return res.json(result.rows.map((order) => ({
+        ...publicOrder(order),
+        email: order.email,
+      })));
+    } catch (error) {
+      return next(error);
+    }
   });
 
-  app.post('/admin/pedidos/:id/status', requireAccessToken, requireAdmin, (req, res, next) => {
+  app.post('/admin/pedidos/:id/status', requireAccessToken, requireAdmin, async (req, res, next) => {
     try {
-      if (req.body?.status !== 'Pronto para retirada') return errorResponse(res, 400, 'status invalido');
-      const result = db.prepare('UPDATE pedidos SET status = ? WHERE id = ?').run(req.body.status, req.params.id);
-      if (!result.changes) return errorResponse(res, 404, 'nao encontrado');
+      if (req.body?.status !== 'Pronto para retirada') {
+        return errorResponse(res, 400, 'status invalido');
+      }
+      const result = await pool.query(
+        'UPDATE pedidos SET status = $1 WHERE id = $2 RETURNING id',
+        [req.body.status, req.params.id],
+      );
+      if (result.rowCount === 0) return errorResponse(res, 404, 'nao encontrado');
       return res.json({ id: req.params.id, status: req.body.status });
-    } catch (error) { return next(error); }
+    } catch (error) {
+      return next(error);
+    }
   });
 
-  app.get('/pedidos/:id', requireAccessToken, (req, res, next) => {
+  app.get('/pedidos/:id', requireAccessToken, async (req, res, next) => {
     try {
-      const pedido = db.prepare('SELECT id, usuario_id, resumo, criado_em FROM pedidos WHERE id = ?')
-        .get(req.params.id);
+      const result = await pool.query(
+        'SELECT id, usuario_id, resumo, criado_em FROM pedidos WHERE id = $1',
+        [req.params.id],
+      );
+      const pedido = result.rows[0];
       if (!pedido) return errorResponse(res, 404, 'não encontrado');
-      if (pedido.usuario_id !== req.usuario.id) return errorResponse(res, 403, 'sem permissão');
-      const { usuario_id: _usuarioId, ...publicPedido } = pedido;
-      return res.json(publicPedido);
+      if (Number(pedido.usuario_id) !== Number(req.usuario.id)) {
+        return errorResponse(res, 403, 'sem permissão');
+      }
+      return res.json({
+        id: pedido.id,
+        resumo: pedido.resumo,
+        criado_em: isoTimestamp(pedido.criado_em),
+      });
     } catch (error) {
       return next(error);
     }

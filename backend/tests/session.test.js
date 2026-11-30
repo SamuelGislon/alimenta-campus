@@ -11,7 +11,7 @@ describe('login e sessão', () => {
   });
 
   afterEach(async () => {
-    await context.close();
+    if (context) await context.close();
   });
 
   it('emite access token de 15 minutos e cookie refresh seguro', async () => {

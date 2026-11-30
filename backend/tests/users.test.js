@@ -10,7 +10,7 @@ describe('POST /usuarios', () => {
   });
 
   afterEach(async () => {
-    await context.close();
+    if (context) await context.close();
   });
 
   it('cria usuário com e-mail normalizado e bcrypt sem devolver hash ou senha', async () => {
@@ -26,7 +26,8 @@ describe('POST /usuarios', () => {
     expect(JSON.stringify(body)).not.toContain(senha);
     expect(JSON.stringify(body)).not.toMatch(/senha_hash|password_hash/i);
 
-    const usuario = context.db.prepare('SELECT email_normalizado, senha_hash FROM usuarios').get();
+    const { rows } = await context.pool.query('SELECT email_normalizado, senha_hash FROM usuarios');
+    const usuario = rows[0];
     expect(usuario.email_normalizado).toBe('aluna@udesc.br');
     expect(usuario.senha_hash).not.toBe(senha);
     expect(await bcrypt.compare(senha, usuario.senha_hash)).toBe(true);
@@ -40,7 +41,8 @@ describe('POST /usuarios', () => {
         body: { email: 'custo@udesc.br', senha: 'Senha-segura-123' },
       });
       expect(response.status).toBe(201);
-      const hash = contextWithDefaultCost.db.prepare('SELECT senha_hash FROM usuarios').get().senha_hash;
+      const { rows } = await contextWithDefaultCost.pool.query('SELECT senha_hash FROM usuarios');
+      const hash = rows[0].senha_hash;
       expect(bcrypt.getRounds(hash)).toBe(12);
     } finally {
       await contextWithDefaultCost.close();
@@ -71,6 +73,7 @@ describe('POST /usuarios', () => {
 
     expect(first.status).toBe(201);
     expect(second.status).toBe(400);
-    expect(context.db.prepare('SELECT COUNT(*) AS total FROM usuarios').get().total).toBe(1);
+    const { rows } = await context.pool.query('SELECT COUNT(*)::int AS total FROM usuarios');
+    expect(rows[0].total).toBe(1);
   });
 });
