@@ -1,54 +1,66 @@
-import Database from 'better-sqlite3';
+import pg from 'pg';
 
-export function createDatabase(filename) {
-  const db = new Database(filename);
-  db.pragma('foreign_keys = ON');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS usuarios (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      email TEXT NOT NULL,
-      email_normalizado TEXT NOT NULL UNIQUE,
-      senha_hash TEXT NOT NULL,
-      papel TEXT NOT NULL DEFAULT 'aluno' CHECK (papel IN ('aluno', 'admin')),
-      criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
+const { Pool } = pg;
+const SSL_QUERY_PARAMETERS = ['sslmode', 'sslcert', 'sslkey', 'sslrootcert'];
 
-    CREATE TABLE IF NOT EXISTS refresh_tokens (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-      token_hash TEXT NOT NULL UNIQUE,
-      familia_id TEXT NOT NULL,
-      expira_em INTEGER NOT NULL,
-      revogado_em INTEGER,
-      criado_em INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_refresh_tokens_familia ON refresh_tokens(familia_id);
+export function assertTestDatabaseUrl(connectionString) {
+  let parsed;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    throw new Error('DATABASE_URL_TEST must target alimenta_campus_test.');
+  }
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)
+      || parsed.pathname !== '/alimenta_campus_test') {
+    throw new Error('DATABASE_URL_TEST must target alimenta_campus_test.');
+  }
+  return connectionString;
+}
 
-    CREATE TABLE IF NOT EXISTS pedidos (
-      id TEXT PRIMARY KEY,
-      usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-      resumo TEXT NOT NULL DEFAULT '',
-      itens_json TEXT NOT NULL DEFAULT '[]',
-      status TEXT NOT NULL DEFAULT 'Recebido',
-      criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-    CREATE INDEX IF NOT EXISTS idx_pedidos_usuario ON pedidos(usuario_id);
+export function createDatabase(connectionString = process.env.DATABASE_URL, options = {}) {
+  if (typeof connectionString !== 'string' || !connectionString) {
+    throw new Error('DATABASE_URL is required.');
+  }
 
-    CREATE TABLE IF NOT EXISTS cardapios (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      dia TEXT NOT NULL,
-      titulo TEXT NOT NULL,
-      descricao TEXT NOT NULL DEFAULT '',
-      preco_creditos INTEGER NOT NULL CHECK (preco_creditos > 0),
-      ativo INTEGER NOT NULL DEFAULT 1 CHECK (ativo IN (0, 1)),
-      criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-  `);
+  let parsed;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    throw new Error('DATABASE_URL is invalid.');
+  }
+  if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+    throw new Error('DATABASE_URL must use PostgreSQL.');
+  }
 
-  const userColumns = new Set(db.pragma('table_info(usuarios)').map((column) => column.name));
-  if (!userColumns.has('papel')) db.exec("ALTER TABLE usuarios ADD COLUMN papel TEXT NOT NULL DEFAULT 'aluno'");
-  const orderColumns = new Set(db.pragma('table_info(pedidos)').map((column) => column.name));
-  if (!orderColumns.has('itens_json')) db.exec("ALTER TABLE pedidos ADD COLUMN itens_json TEXT NOT NULL DEFAULT '[]'");
-  if (!orderColumns.has('status')) db.exec("ALTER TABLE pedidos ADD COLUMN status TEXT NOT NULL DEFAULT 'Recebido'");
-  return db;
+  for (const parameter of SSL_QUERY_PARAMETERS) parsed.searchParams.delete(parameter);
+  const production = options.production ?? process.env.NODE_ENV === 'production';
+  const { production: _production, ...poolOptions } = options;
+  const config = {
+    connectionString: parsed.toString(),
+    max: poolOptions.max ?? (process.env.VERCEL ? 1 : 10),
+    connectionTimeoutMillis: poolOptions.connectionTimeoutMillis ?? 5000,
+    idleTimeoutMillis: poolOptions.idleTimeoutMillis ?? 10000,
+    allowExitOnIdle: poolOptions.allowExitOnIdle ?? false,
+    ...poolOptions,
+  };
+
+  if (production) config.ssl = poolOptions.ssl ?? { rejectUnauthorized: true };
+  else if (poolOptions.ssl === undefined) config.ssl = false;
+
+  return new Pool(config);
+}
+
+export async function withTransaction(pool, callback) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }

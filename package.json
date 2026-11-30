@@ -11,6 +11,9 @@
   "scripts": {
     "dev:backend": "npm run dev --workspace backend",
     "dev:frontend": "npm run dev --workspace frontend",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "migrate": "npm run migrate --workspace @alimenta-campus/backend",
     "test": "npm run test --workspaces --if-present && node --test scripts/check-prototype-links.test.mjs",
     "build": "npm run build --workspace frontend"
   }
