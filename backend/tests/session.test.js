@@ -97,6 +97,27 @@ describe('login e sessão', () => {
     expect(familyRevoked.status).toBe(401);
   });
 
+  it('serializa renovações concorrentes e revoga a família após reuso', async () => {
+    await context.close();
+    context = await createTestContext({ poolMax: 5 });
+    await registerUser(context);
+    const login = await loginUser(context);
+    const originalCookie = cookiePair(login);
+
+    const responses = await Promise.all([
+      context.request('/auth/refresh', { method: 'POST', headers: { cookie: originalCookie } }),
+      context.request('/auth/refresh', { method: 'POST', headers: { cookie: originalCookie } }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+    const winner = responses.find((response) => response.status === 200);
+    expect(winner).toBeTruthy();
+    const replayAfterRace = await context.request('/auth/refresh', {
+      method: 'POST', headers: { cookie: cookiePair(winner) },
+    });
+    expect(replayAfterRace.status).toBe(401);
+  });
+
   it('rejeita refresh ausente e revoga a sessão no logout', async () => {
     const missing = await context.request('/auth/refresh', { method: 'POST' });
     expect(missing.status).toBe(401);

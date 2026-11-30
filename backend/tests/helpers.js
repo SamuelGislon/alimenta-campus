@@ -6,6 +6,7 @@ import { assertTestDatabaseUrl, createDatabase } from '../src/database.js';
 import { runMigrations } from '../src/migrate.js';
 
 export const TEST_JWT_SECRET = 'test-only-secret-with-at-least-32-bytes';
+export const TEST_RATE_LIMIT_SECRET = 'test-only-rate-limit-secret-with-at-least-32-bytes';
 export const TEST_DATABASE_URL = assertTestDatabaseUrl(
   process.env.DATABASE_URL_TEST
     || 'postgres://alimenta:alimenta_local@127.0.0.1:5433/alimenta_campus_test',
@@ -14,6 +15,7 @@ const MIGRATIONS_DIRECTORY = fileURLToPath(new URL('../db/migrations/', import.m
 
 export async function createTestContext(options = {}) {
   const clock = { value: Date.now() };
+  const { poolMax = 1, ...appOptions } = options;
   const schema = 'api_test_' + randomBytes(8).toString('hex');
   const adminPool = createDatabase(TEST_DATABASE_URL, { max: 1, allowExitOnIdle: true });
   let pool;
@@ -22,7 +24,7 @@ export async function createTestContext(options = {}) {
   try {
     await adminPool.query('CREATE SCHEMA "' + schema + '"');
     pool = createDatabase(TEST_DATABASE_URL, {
-      max: 1,
+      max: poolMax,
       allowExitOnIdle: true,
       options: '-c search_path=' + schema,
     });
@@ -30,12 +32,14 @@ export async function createTestContext(options = {}) {
     const app = createApp({
       pool,
       jwtSecret: TEST_JWT_SECRET,
+      rateLimitSecret: TEST_RATE_LIMIT_SECRET,
       frontendOrigin: 'http://localhost:5173',
+      trustProxyHops: 0,
       now: () => clock.value,
       bcryptRounds: 10,
       loginMaxFailures: 5,
       loginWindowMs: 15 * 60 * 1000,
-      ...options,
+      ...appOptions,
     });
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

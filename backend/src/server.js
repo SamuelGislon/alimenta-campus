@@ -8,7 +8,9 @@ export function startServer({ env = process.env, pool, logger = console } = {}) 
   const app = createApp({
     pool: databasePool,
     jwtSecret: env.JWT_SECRET,
+    rateLimitSecret: env.RATE_LIMIT_SECRET,
     frontendOrigin: env.FRONTEND_ORIGIN ?? 'http://localhost:5173',
+    trustProxyHops: Number(env.TRUST_PROXY_HOPS ?? 0),
     logger,
   });
   const port = Number(env.PORT ?? 3000);

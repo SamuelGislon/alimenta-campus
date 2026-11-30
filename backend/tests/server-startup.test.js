@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { afterAll, describe, expect, it } from 'vitest';
 import { assertTestDatabaseUrl, createDatabase } from '../src/database.js';
 import { startServer } from '../src/server.js';
-import { TEST_DATABASE_URL, TEST_JWT_SECRET } from './helpers.js';
+import { TEST_DATABASE_URL, TEST_JWT_SECRET, TEST_RATE_LIMIT_SECRET } from './helpers.js';
 
 const testUrl = assertTestDatabaseUrl(TEST_DATABASE_URL);
 const adminPool = createDatabase(testUrl, { max: 1, allowExitOnIdle: true });
@@ -30,6 +30,7 @@ describe('startup local da API', () => {
       pool,
       env: {
         JWT_SECRET: TEST_JWT_SECRET,
+        RATE_LIMIT_SECRET: TEST_RATE_LIMIT_SECRET,
         FRONTEND_ORIGIN: 'http://localhost:5173',
         PORT: '0',
       },

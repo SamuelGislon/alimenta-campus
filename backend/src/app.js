@@ -5,7 +5,7 @@ import cors from 'cors';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { withTransaction } from './database.js';
-import { LoginAttemptLimiter } from './login-limiter.js';
+import { createLoginAttemptLimiter } from './login-limiter.js';
 
 const ACCESS_TOKEN_SECONDS = 15 * 60;
 const REFRESH_TOKEN_MILLISECONDS = 14 * 24 * 60 * 60 * 1000;
@@ -138,7 +138,9 @@ function publicOrder(row) {
 export function createApp({
   pool,
   jwtSecret,
+  rateLimitSecret,
   frontendOrigin = 'http://localhost:5173',
+  trustProxyHops = 0,
   now = Date.now,
   bcryptRounds = 12,
   loginMaxFailures = 5,
@@ -151,12 +153,20 @@ export function createApp({
   if (typeof jwtSecret !== 'string' || Buffer.byteLength(jwtSecret, 'utf8') < 32) {
     throw new Error('JWT_SECRET deve conter pelo menos 32 bytes.');
   }
+  if (typeof rateLimitSecret !== 'string' || Buffer.byteLength(rateLimitSecret, 'utf8') < 32) {
+    throw new Error('RATE_LIMIT_SECRET deve conter pelo menos 32 bytes.');
+  }
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) {
+    throw new Error('TRUST_PROXY_HOPS deve ser um inteiro igual ou superior a zero.');
+  }
   if (!Number.isInteger(bcryptRounds) || bcryptRounds < 10) {
     throw new Error('O custo bcrypt deve ser 10 ou superior.');
   }
 
   const app = express();
-  const loginLimiter = new LoginAttemptLimiter({
+  const loginLimiter = createLoginAttemptLimiter({
+    pool,
+    hmacSecret: rateLimitSecret,
     maxFailures: loginMaxFailures,
     windowMs: loginWindowMs,
     now,
@@ -166,6 +176,7 @@ export function createApp({
   const requireStudent = requireRole('aluno');
 
   app.disable('x-powered-by');
+  app.set('trust proxy', trustProxyHops);
   app.use(cors({
     origin: frontendOrigin,
     credentials: true,
@@ -217,7 +228,7 @@ export function createApp({
 
       const emailNormalizado = normalizeEmail(email);
       const limiterKeys = ['account:' + emailNormalizado, 'ip:' + req.ip];
-      if (loginLimiter.isBlocked(limiterKeys)) {
+      if (await loginLimiter.consumeAttempt(limiterKeys)) {
         return errorResponse(res, 429, 'muitas tentativas');
       }
 
@@ -230,11 +241,10 @@ export function createApp({
         && Buffer.byteLength(senha, 'utf8') <= 72
         && await bcrypt.compare(senha, usuario.senha_hash);
       if (!senhaConfere) {
-        loginLimiter.recordFailure(limiterKeys);
         return errorResponse(res, 401, 'credenciais inválidas');
       }
 
-      loginLimiter.clear(limiterKeys);
+      await loginLimiter.clear(limiterKeys);
       const nowValue = dateFromClock(now);
       const familiaId = randomUUID();
       const refreshToken = await issueRefreshToken(pool, usuario.id, familiaId, nowValue);
